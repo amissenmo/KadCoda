@@ -1,0 +1,70 @@
+name: KadCoda CI/CD Pipeline
+
+on:
+  push:
+    branches:
+      - main
+  workflow_dispatch:
+
+concurrency:
+  group: kadcoda-production-deploy
+  cancel-in-progress: false
+
+jobs:
+  # ============================================================================
+  # Job 1: Automated Testing & Build Verification (Go Backend + React Frontend)
+  # ============================================================================
+  test:
+    name: Run Unit Tests & Build Checks
+    runs-on: ubuntu-latest
+
+    steps:
+      - name: Checkout Repository
+        uses: actions/checkout@v4
+
+      - name: Setup Go 1.23
+        uses: actions/setup-go@v5
+        with:
+          go-version: '1.23'
+          cache: true
+
+      - name: Setup Node.js 22
+        uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+          cache: 'npm'
+
+      - name: Download Go Dependencies
+        run: go mod download
+
+      - name: Run Backend Unit Tests
+        run: go test ./... -v -race
+
+      - name: Install Frontend Dependencies & Verify Build
+        run: |
+          npm install
+          npm run build
+
+  # ============================================================================
+  # Job 2: Zero-Downtime Production Deployment via SSH
+  # ============================================================================
+  deploy:
+    name: Deploy to Production VPS
+    needs: test
+    runs-on: ubuntu-latest
+    if: github.ref == 'refs/heads/main' && github.event_name == 'push'
+
+    steps:
+      - name: Trigger Remote Deployment via SSH
+        uses: appleboy/ssh-action@v1.1.0
+        with:
+          host: ${{ secrets.SERVER_IP }}
+          username: ${{ secrets.SERVER_USER }}
+          key: ${{ secrets.SERVER_SSH_KEY }}
+          port: ${{ secrets.SERVER_PORT || 22 }}
+          command_timeout: 15m
+          script: |
+            set -euo pipefail
+            cd ${{ secrets.APP_DIR || '/opt/kadcoda' }}
+            chmod +x ./scripts/deploy.sh
+            ./scripts/deploy.sh
