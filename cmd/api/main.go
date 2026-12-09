@@ -42,6 +42,11 @@ func main() {
 	}
 	log.Println("Database schema migration completed successfully")
 
+	if err := database.SeedDefaultUsers(db); err != nil {
+		log.Fatalf("Failed to seed default users: %v", err)
+	}
+	log.Println("Default user seeding check completed")
+
 	redisConfig := database.LoadRedisConfigFromEnv()
 	redisClient, err := database.ConnectRedis(ctx, redisConfig)
 	if err != nil {

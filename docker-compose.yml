@@ -74,6 +74,12 @@ services:
       FRONTEND_CALLBACK_URL: ${FRONTEND_CALLBACK_URL:-http://localhost/panel/courses}
       SPOTPLAYER_API_KEY: ${SPOTPLAYER_API_KEY:-}
       CORS_ALLOWED_ORIGINS: ${CORS_ALLOWED_ORIGINS:-http://localhost,http://localhost:5173,https://kadcoda.com,https://kadcoda.ir}
+      ADMIN_MOBILE: ${ADMIN_MOBILE:-}
+      ADMIN_PASSWORD: ${ADMIN_PASSWORD:-}
+      ADMIN_FULL_NAME: ${ADMIN_FULL_NAME:-مدیر سیستم}
+      TEST_STUDENT_MOBILE: ${TEST_STUDENT_MOBILE:-}
+      TEST_STUDENT_PASSWORD: ${TEST_STUDENT_PASSWORD:-}
+      TEST_STUDENT_FULL_NAME: ${TEST_STUDENT_FULL_NAME:-دانشجوی تست}
     networks:
       - kadcoda_net
 
