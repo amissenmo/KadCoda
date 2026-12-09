@@ -43,6 +43,12 @@ const PanelAdminArticleCreate = lazy(
   () => import('../pages/panel-admin/articles/new'),
 );
 const PanelAdminCourses = lazy(() => import('../pages/panel-admin/courses'));
+const PanelAdminCertificate = lazy(
+  () => import('../pages/panel-admin/courses/certificate'),
+);
+const PanelAdminCourseStudents = lazy(
+  () => import('../pages/panel-admin/courses/students'),
+);
 const PanelAdminCourseEdit = lazy(
   () => import('../pages/panel-admin/courses/edit'),
 );
@@ -225,6 +231,16 @@ const router = createBrowserRouter([
               {
                 path: 'courses',
                 element: <PanelAdminCourses />,
+              },
+
+              {
+                path: 'courses/:courseId/students',
+                element: <PanelAdminCourseStudents />,
+              },
+
+              {
+                path: 'courses/:courseId/students/:studentId/certificate',
+                element: <PanelAdminCertificate />,
               },
 
               {

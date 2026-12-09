@@ -25,7 +25,7 @@ export default function AboutContent() {
         <div className="relative mx-auto max-w-3xl text-center">
           <span className="text-primary text-lg font-bold">درباره کدکدا</span>
 
-          <h2 className="my-32 text-2xl font-black sm:text-4xl">
+          <h2 className="my-32 text-2xl font-black text-gray-700 sm:text-4xl">
             اولین قدم برای تبدیل شدن به یک برنامه‌نویس حرفه‌ای
           </h2>
 

@@ -18,7 +18,7 @@ function HeroSection() {
               اینجا نقطه شروع سفر حرفه ای تو به دنیانی هوش مصنوعیه
             </h3>
 
-            <div className="border-primary-500/22 shadow-primary-500/10 relative mt-42 rounded-2xl border p-30 shadow-lg backdrop-blur-[28px] sm:mt-25">
+            <div className="border-primary-500/22 shadow-primary-500/10 relative mt-42 rounded-2xl border px-16 py-30 shadow-lg backdrop-blur-[28px] sm:mt-25 sm:px-30">
               <div className="bg-primary-900 shadow-primary-500/30 absolute -top-35 left-20 flex items-center justify-center rounded-full p-10 shadow-lg">
                 <svg
                   xmlns="http://www.w3.org/2000/svg"
@@ -38,7 +38,7 @@ function HeroSection() {
                 </svg>
               </div>
 
-              <p className="text-primary-600 text-xs sm:text-base">
+              <p className="text-primary-600 text-xs leading-24 sm:text-base sm:leading-20">
                 با سال‌ها تجربه در برنامه‌نویسی و توسعه نرم‌افزار، دانش خود را
                 در وب‌سایت آموزشی ما در اختیار شما قرار می‌دهیم. از مبانی تا
                 پروژه‌های واقعی، همه چیز را اصولی و علمی بیاموزید.

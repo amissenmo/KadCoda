@@ -1,3 +1,4 @@
+import { Link } from 'react-router';
 import { Navigation } from 'swiper/modules';
 import { Swiper, SwiperSlide } from 'swiper/react';
 
@@ -69,9 +70,12 @@ export default function Articles() {
         </div>
 
         <div className="mt-32 flex w-full items-center justify-center">
-          <button className="shadow-primary-900/30 hover:bg-primary-900 hover:text-primary-50 cursor-pointer rounded-md px-10 py-12 text-sm shadow-xs transition duration-300">
+          <Link
+            to="/articles"
+            className="shadow-primary-900/30 hover:bg-primary-900 hover:text-primary-50 cursor-pointer rounded-md px-10 py-12 text-sm shadow-xs transition duration-300"
+          >
             مشاهده همه مقاله ها
-          </button>
+          </Link>
         </div>
       </div>
     </section>

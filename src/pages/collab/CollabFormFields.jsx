@@ -14,7 +14,7 @@ export default function CollabFormFields({
         placeholder="نام و نام‌خانوادگی"
         value={form.fullName}
         onChange={handleChange('fullName')}
-        className="bg-primary-50 focus:ring-primary-300 w-full rounded-xl px-16 py-12 text-right text-xs outline-none placeholder:text-xs focus:ring-2 sm:text-sm placeholder:sm:text-sm"
+        className="bg-primary-50 text-primary-900 focus:ring-primary-300 w-full rounded-xl px-16 py-12 text-right text-xs outline-none placeholder:text-xs placeholder:text-gray-600 focus:ring-2 sm:text-sm placeholder:sm:text-sm"
       />
 
       <div className="grid grid-cols-1 gap-12 md:grid-cols-2">
@@ -23,7 +23,7 @@ export default function CollabFormFields({
           placeholder="شماره تماس"
           value={form.phone}
           onChange={handleChange('phone')}
-          className="bg-primary-50 focus:ring-primary-300 w-full rounded-xl px-16 py-12 text-right text-xs outline-none placeholder:text-xs focus:ring-2 sm:text-sm placeholder:sm:text-sm"
+          className="bg-primary-50 text-primary-900 focus:ring-primary-300 w-full rounded-xl px-16 py-12 text-right text-xs outline-none placeholder:text-xs placeholder:text-gray-600 focus:ring-2 sm:text-sm placeholder:sm:text-sm"
         />
 
         <input
@@ -31,7 +31,7 @@ export default function CollabFormFields({
           placeholder="ایمیل (اختیاری)"
           value={form.email}
           onChange={handleChange('email')}
-          className="bg-primary-50 focus:ring-primary-300 w-full rounded-xl px-16 py-12 text-right text-xs outline-none placeholder:text-xs focus:ring-2 sm:text-sm placeholder:sm:text-sm"
+          className="bg-primary-50 text-primary-900 focus:ring-primary-300 w-full rounded-xl px-16 py-12 text-right text-xs outline-none placeholder:text-xs placeholder:text-gray-600 focus:ring-2 sm:text-sm placeholder:sm:text-sm"
         />
       </div>
 
@@ -115,7 +115,7 @@ export default function CollabFormFields({
         value={form.notes}
         onChange={handleChange('notes')}
         rows={3}
-        className="bg-primary-50 focus:ring-primary-900 border-primary-600 w-full resize-none rounded-xl border px-16 py-12 text-right text-xs outline-none placeholder:text-xs focus:ring-2 sm:text-sm placeholder:sm:text-sm"
+        className="bg-primary-50 focus:ring-primary-900 text-primary-900 border-primary-600 w-full resize-none rounded-xl border px-16 py-12 text-right text-xs outline-none placeholder:text-xs placeholder:text-gray-600 focus:ring-2 sm:text-sm placeholder:sm:text-sm"
       />
     </div>
   );
