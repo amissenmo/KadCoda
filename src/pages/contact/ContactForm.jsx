@@ -91,7 +91,7 @@ function ContactForm() {
               placeholder="مثال: علی محمدی"
               value={formState.name}
               onChange={handleChange}
-              className="bg-primary-50 focus:ring-primary-300 w-full rounded-xl px-16 py-12 text-right text-xs outline-none placeholder:text-xs focus:ring-2 sm:text-sm placeholder:sm:text-sm"
+              className="bg-primary-50 text-primary-900 focus:ring-primary-300 w-full rounded-xl px-16 py-12 text-right text-xs outline-none placeholder:text-xs placeholder:text-gray-600 focus:ring-2 sm:text-sm placeholder:sm:text-sm"
               required
             />
           </div>
@@ -106,7 +106,7 @@ function ContactForm() {
               placeholder="مثال: 09123456789 یا email@example.com"
               value={formState.email}
               onChange={handleChange}
-              className="bg-primary-50 focus:ring-primary-300 w-full rounded-xl px-16 py-12 text-right text-xs outline-none placeholder:text-xs focus:ring-2 sm:text-sm placeholder:sm:text-sm"
+              className="bg-primary-50 text-primary-900 focus:ring-primary-300 w-full rounded-xl px-16 py-12 text-right text-xs outline-none placeholder:text-xs placeholder:text-gray-600 focus:ring-2 sm:text-sm placeholder:sm:text-sm"
               required
             />
           </div>
@@ -120,7 +120,7 @@ function ContactForm() {
               placeholder="پیام یا سوال خود را اینجا بنویسید..."
               value={formState.message}
               onChange={handleChange}
-              className="bg-primary-50 focus:ring-primary-900 border-primary-600 w-full resize-none rounded-xl border px-16 py-36 text-right text-xs outline-none placeholder:text-xs focus:ring-2 sm:text-sm placeholder:sm:text-sm"
+              className="bg-primary-50 focus:ring-primary-900 text-primary-900 border-primary-600 w-full resize-none rounded-xl border px-16 py-36 text-right text-xs outline-none placeholder:text-xs placeholder:text-gray-600 focus:ring-2 sm:text-sm placeholder:sm:text-sm"
               required
             />
           </div>

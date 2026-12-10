@@ -19,6 +19,7 @@ const ForgotPasswordPage = lazy(() => import('../pages/forgot-password'));
 const HomePage = lazy(() => import('../pages/homepage'));
 const LoginPage = lazy(() => import('../pages/login'));
 const NotFound = lazy(() => import('../pages/not-found/NotFound'));
+const PublicCertificate = lazy(() => import('../pages/certificate'));
 const PanelLayout = lazy(() => import('../pages/panel'));
 const PanelDashboard = lazy(() => import('../pages/panel/dashboard'));
 const PanelCertificates = lazy(() => import('../pages/panel/myCertificates'));
@@ -43,6 +44,12 @@ const PanelAdminArticleCreate = lazy(
   () => import('../pages/panel-admin/articles/new'),
 );
 const PanelAdminCourses = lazy(() => import('../pages/panel-admin/courses'));
+const PanelAdminCertificate = lazy(
+  () => import('../pages/panel-admin/courses/certificate'),
+);
+const PanelAdminCourseStudents = lazy(
+  () => import('../pages/panel-admin/courses/students'),
+);
 const PanelAdminCourseEdit = lazy(
   () => import('../pages/panel-admin/courses/edit'),
 );
@@ -99,6 +106,11 @@ const router = createBrowserRouter([
           {
             path: 'register',
             element: <RegisterPage />,
+          },
+
+          {
+            path: 'certificate/:certificateId',
+            element: <PublicCertificate />,
           },
 
           {
@@ -225,6 +237,16 @@ const router = createBrowserRouter([
               {
                 path: 'courses',
                 element: <PanelAdminCourses />,
+              },
+
+              {
+                path: 'courses/:courseId/students',
+                element: <PanelAdminCourseStudents />,
+              },
+
+              {
+                path: 'courses/:courseId/students/:studentId/certificate',
+                element: <PanelAdminCertificate />,
               },
 
               {

@@ -51,7 +51,7 @@ export default function LastCourses() {
         <div className="mt-32 flex w-full items-center justify-center">
           <Link
             to="/archive"
-            className="shadow-primary-900/30 hover:bg-primary-900 hover:text-primary-50 cursor-pointer rounded-md px-10 py-12 text-sm shadow-xs transition duration-300"
+            className="shadow-primary-900/30 hover:bg-primary-900 hover:text-primary-50 cursor-pointer rounded-md px-10 py-12 text-sm text-gray-700 shadow-xs transition duration-300"
           >
             مشاهده همه دوره ها
           </Link>

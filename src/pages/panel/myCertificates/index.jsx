@@ -102,12 +102,18 @@ export default function PanelCertificates() {
             </motion.div>
           </div>
 
-          <motion.div variants={textDrop}>
-            <button className="flex cursor-pointer items-center gap-2 rounded-xl bg-gradient-to-br from-[#1E4D9C] to-[#193B73] px-5 py-10 shadow-[-2px_-2px_6px_0px_#FFFFFF80,_4px_4px_12px_0px_#193B7359] transition duration-200 hover:-translate-y-3 sm:gap-6 sm:px-20">
+          <motion.div className="flex flex-col gap-8" variants={textDrop}>
+            <button className="flex cursor-pointer items-center justify-center gap-2 rounded-xl bg-gradient-to-br from-[#1E4D9C] to-[#193B73] px-5 py-10 text-center shadow-[-2px_-2px_6px_0px_#FFFFFF80,_4px_4px_12px_0px_#193B7359] transition duration-200 hover:-translate-y-3 sm:gap-6 sm:px-20">
               <span className="text-[10px] font-bold text-white sm:text-xs">
                 دانلود PDF
               </span>
               <img src="/icons/download.svg" alt="download" />
+            </button>
+
+            <button className="flex cursor-pointer items-center gap-2 rounded-xl bg-gradient-to-br from-[#2ec898] to-[#187769] px-5 py-10 shadow-[-2px_-2px_6px_0px_#FFFFFF80,_4px_4px_12px_0px_#18776959] transition duration-200 hover:-translate-y-3 sm:gap-6 sm:px-20">
+              <span className="text-[10px] font-bold text-white sm:text-xs">
+                اشتراک گذاری در لینکدین{' '}
+              </span>
             </button>
           </motion.div>
         </motion.div>
@@ -152,12 +158,18 @@ export default function PanelCertificates() {
             </motion.div>
           </div>
 
-          <motion.div variants={textDrop}>
-            <button className="flex cursor-pointer items-center gap-2 rounded-xl bg-gradient-to-br from-[#1E4D9C] to-[#193B73] px-5 py-10 shadow-[-2px_-2px_6px_0px_#FFFFFF80,_4px_4px_12px_0px_#193B7359] transition duration-200 hover:-translate-y-3 sm:gap-6 sm:px-20">
+          <motion.div className="flex flex-col gap-8" variants={textDrop}>
+            <button className="flex cursor-pointer items-center justify-center gap-2 rounded-xl bg-gradient-to-br from-[#1E4D9C] to-[#193B73] px-5 py-10 text-center shadow-[-2px_-2px_6px_0px_#FFFFFF80,_4px_4px_12px_0px_#193B7359] transition duration-200 hover:-translate-y-3 sm:gap-6 sm:px-20">
               <span className="text-[10px] font-bold text-white sm:text-xs">
                 دانلود PDF
               </span>
               <img src="/icons/download.svg" alt="download" />
+            </button>
+
+            <button className="flex cursor-pointer items-center gap-2 rounded-xl bg-gradient-to-br from-[#2ec898] to-[#187769] px-5 py-10 shadow-[-2px_-2px_6px_0px_#FFFFFF80,_4px_4px_12px_0px_#18776959] transition duration-200 hover:-translate-y-3 sm:gap-6 sm:px-20">
+              <span className="text-[10px] font-bold text-white sm:text-xs">
+                اشتراک گذاری در لینکدین{' '}
+              </span>
             </button>
           </motion.div>
         </motion.div>

@@ -283,6 +283,29 @@ function PanelAdminCourses() {
                       />
                     </svg>
                   </Link>
+
+                  <Link
+                    to={`/panel-admin/courses/${course.id}/students`}
+                    type="button"
+                    aria-label="مشاهده دانشجوها"
+                    title="مشاهده دانشجوها"
+                    className="flex h-32 w-32 cursor-pointer items-center justify-center rounded-lg bg-[#DCE5F4] text-[#1E4D9C] shadow-[inset_-2px_-2px_3px_0px_#FFFFFFCC,_inset_2px_2px_4px_0px_#A3B1C666] transition duration-200 hover:brightness-105"
+                  >
+                    <svg
+                      xmlns="http://www.w3.org/2000/svg"
+                      fill="none"
+                      viewBox="0 0 24 24"
+                      strokeWidth={1.8}
+                      stroke="currentColor"
+                      className="h-16 w-16"
+                    >
+                      <path
+                        strokeLinecap="round"
+                        strokeLinejoin="round"
+                        d="M20 21a8 8 0 0 0-16 0M12 13a5 5 0 1 0 0-10 5 5 0 0 0 0 10Z"
+                      />
+                    </svg>
+                  </Link>
                 </div>
               </div>
             </motion.div>
