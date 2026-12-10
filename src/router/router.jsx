@@ -19,6 +19,7 @@ const ForgotPasswordPage = lazy(() => import('../pages/forgot-password'));
 const HomePage = lazy(() => import('../pages/homepage'));
 const LoginPage = lazy(() => import('../pages/login'));
 const NotFound = lazy(() => import('../pages/not-found/NotFound'));
+const PublicCertificate = lazy(() => import('../pages/certificate'));
 const PanelLayout = lazy(() => import('../pages/panel'));
 const PanelDashboard = lazy(() => import('../pages/panel/dashboard'));
 const PanelCertificates = lazy(() => import('../pages/panel/myCertificates'));
@@ -105,6 +106,11 @@ const router = createBrowserRouter([
           {
             path: 'register',
             element: <RegisterPage />,
+          },
+
+          {
+            path: 'certificate/:certificateId',
+            element: <PublicCertificate />,
           },
 
           {
