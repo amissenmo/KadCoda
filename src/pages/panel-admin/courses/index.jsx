@@ -7,7 +7,11 @@ import { Link } from 'react-router';
 import FilterSelect from '../../../components/ui/FilterSelect';
 import Spinner from '../../../components/ui/Spinner';
 import Stat from '../../../components/ui/Stat';
-import { getCourses } from '../../../services/courseApi';
+import {
+  enToFaDigits,
+  formatToman,
+  getAdminCourses,
+} from '../../../services/courseApi';
 
 const cardAnim = {
   hidden: { opacity: 0, y: 20 },
@@ -18,68 +22,83 @@ const cardAnim = {
   },
 };
 
-const categories = [
-  { value: 'all', label: 'همه دسته‌بندی‌ها' },
-  { value: 'online', label: 'آنلاین' },
-  { value: 'offline', label: 'آفلاین / ویدیویی' },
+const courseTypeFilterOptions = [
+  { value: 'all', label: 'همه نوع دوره‌ها' },
+  { value: 'online', label: 'آنلاین / ویدیویی' },
+  { value: 'offline', label: 'حضوری' },
 ];
+
+const getStatusBadge = (status) => {
+  if (status === 'published') {
+    return {
+      label: 'منتشر شده',
+      className: 'bg-[#DCFCE7] text-[#15803D]',
+      isPublished: true,
+    };
+  }
+  if (status === 'archived') {
+    return {
+      label: 'آرشیو شده',
+      className: 'bg-[#E2E8F0] text-[#475569]',
+      isPublished: false,
+    };
+  }
+  return {
+    label: 'پیش‌نویس',
+    className: 'bg-[#FFF3DC] text-[#B07D00]',
+    isPublished: false,
+  };
+};
 
 function PanelAdminCourses() {
   const [onlyActive, setOnlyActive] = useState(false);
   const [search, setSearch] = useState('');
-  const [categoryFilter, setCategoryFilter] = useState('all');
+  const [typeFilter, setTypeFilter] = useState('all');
 
   const { data: coursesData, isLoading } = useQuery({
-    queryKey: ['admin-courses', categoryFilter],
+    queryKey: ['admin-courses', typeFilter],
     queryFn: () =>
-      getCourses({
-        type: categoryFilter !== 'all' ? categoryFilter : undefined,
+      getAdminCourses({
+        type: typeFilter !== 'all' ? typeFilter : undefined,
         limit: 50,
       }),
   });
 
-  const rawCourses = Array.isArray(coursesData)
-    ? coursesData
-    : Array.isArray(coursesData?.data)
-      ? coursesData.data
-      : Array.isArray(coursesData?.courses)
-        ? coursesData.courses
-        : [];
+  const rawCourses = Array.isArray(coursesData?.items) ? coursesData.items : [];
 
   const mappedCourses = rawCourses
     .map((c, idx) => {
-      const isPublished = c.is_published ?? true;
+      const statusBadge = getStatusBadge(c.status);
       const chaptersList = Array.isArray(c.chapters) ? c.chapters : [];
-      const lessonsCount =
-        c.episodes_count ??
-        chaptersList.reduce(
-          (acc, ch) =>
-            acc + (Array.isArray(ch.episodes) ? ch.episodes.length : 0),
-          0,
-        );
+      const lessonsCount = chaptersList.reduce(
+        (acc, ch) =>
+          acc + (Array.isArray(ch.episodes) ? ch.episodes.length : 0),
+        0,
+      );
+      const isOffline = c.course_type === 'offline';
 
       return {
         id: c.id || idx + 1,
         slug: c.slug || '',
         title: c.title || 'بدون عنوان',
-        instructor: c.instructor_name || c.teacher_name || 'تیم آموزشی کدکدا',
-        category: c.type === 'online' ? 'آنلاین' : 'ویدیویی',
-        categoryClass:
-          c.type === 'online'
-            ? 'bg-[#FFF3DC] text-[#B07D00]'
-            : 'bg-[#DCE5F4] text-[#193B73]',
-        isPublished,
-        status: isPublished ? 'فعال' : 'پیش‌نویس',
-        statusClass: isPublished
-          ? 'bg-[#DCFCE7] text-[#15803D]'
-          : 'bg-[#FFF3DC] text-[#B07D00]',
-        price: Number(c.price || 0).toLocaleString('fa-IR'),
-        students: Number(c.students_count ?? c.students ?? 0).toLocaleString(
-          'fa-IR',
-        ),
-        lessons: Number(lessonsCount).toLocaleString('fa-IR'),
-        duration: c.duration || '۲۰ ساعت',
-        cover: c.thumbnail_url || c.cover || '/images/react.png',
+        instructor:
+          c.instructor?.full_name ||
+          c.instructor?.name ||
+          c.instructor_name ||
+          'تیم آموزشی کدکدا',
+        categoryTitle: c.category?.title || c.category_title || '',
+        typeLabel: isOffline ? 'حضوری' : 'آنلاین / ویدیویی',
+        typeClass: isOffline
+          ? 'bg-[#FFF3DC] text-[#B07D00]'
+          : 'bg-[#DCE5F4] text-[#193B73]',
+        isPublished: statusBadge.isPublished,
+        status: statusBadge.label,
+        statusClass: statusBadge.className,
+        price: formatToman(c.final_price ?? c.original_price ?? 0),
+        students: enToFaDigits(c.students_count ?? 0),
+        lessons: enToFaDigits(lessonsCount),
+        duration: `${enToFaDigits(c.total_hours ?? 0)} ساعت`,
+        cover: c.cover_url || c.image || '/images/react.png',
       };
     })
     .filter((course) => {
@@ -88,7 +107,8 @@ function PanelAdminCourses() {
         const q = search.trim().toLowerCase();
         return (
           course.title.toLowerCase().includes(q) ||
-          course.instructor.toLowerCase().includes(q)
+          course.instructor.toLowerCase().includes(q) ||
+          course.categoryTitle.toLowerCase().includes(q)
         );
       }
       return true;
@@ -181,14 +201,14 @@ function PanelAdminCourses() {
                   : 'bg-[#A3B1C6]'
               }`}
             ></span>
-            فقط دوره‌های فعال
+            فقط دوره‌های منتشر شده
           </button>
 
           <div className="sm:w-200">
             <FilterSelect
-              options={categories}
-              value={categoryFilter}
-              onChange={(val) => setCategoryFilter(val)}
+              options={courseTypeFilterOptions}
+              value={typeFilter}
+              onChange={(val) => setTypeFilter(val)}
             />
           </div>
         </div>
@@ -196,6 +216,10 @@ function PanelAdminCourses() {
 
       {isLoading ? (
         <Spinner />
+      ) : mappedCourses.length === 0 ? (
+        <div className="mt-25 rounded-2xl bg-[#EDF1F8] p-40 text-center text-xs font-bold text-[#8A96B0] shadow-[-4px_-4px_12px_0px_#FFFFFFE5,_6px_6px_16px_0px_#A3B1C680]">
+          هیچ دوره‌ای یافت نشد.
+        </div>
       ) : (
         <motion.section
           initial="hidden"
@@ -229,11 +253,18 @@ function PanelAdminCourses() {
                 </span>
               </div>
 
-              <span
-                className={`w-fit rounded-full px-10 py-2 text-[10px] font-bold ${course.categoryClass}`}
-              >
-                {course.category}
-              </span>
+              <div className="flex flex-wrap items-center gap-6">
+                <span
+                  className={`w-fit rounded-full px-10 py-2 text-[10px] font-bold ${course.typeClass}`}
+                >
+                  {course.typeLabel}
+                </span>
+                {course.categoryTitle && (
+                  <span className="w-fit rounded-full bg-[#E4E9F2] px-10 py-2 text-[10px] font-bold text-[#475569]">
+                    {course.categoryTitle}
+                  </span>
+                )}
+              </div>
 
               <div className="flex flex-col gap-4">
                 <h3 className="text-[13px] font-black text-[#1C2B4A]">
@@ -263,7 +294,7 @@ function PanelAdminCourses() {
 
                 <div className="flex items-center gap-8">
                   <Link
-                    to={`/panel-admin/editCourse?slug=${course.slug || course.id}`}
+                    to={`/panel-admin/courses/${course.id}/edit`}
                     type="button"
                     aria-label="ویرایش"
                     className="to-primary-600 flex h-32 w-32 cursor-pointer items-center justify-center rounded-lg bg-gradient-to-br from-[#1E4D9C] text-white shadow-[3px_3px_8px_0px_#193B734D] transition duration-200 hover:brightness-110"

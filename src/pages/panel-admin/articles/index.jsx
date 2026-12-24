@@ -1,12 +1,13 @@
 import { useState } from 'react';
 
-import { useQuery } from '@tanstack/react-query';
+import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { motion } from 'framer-motion';
 import { Link } from 'react-router';
+import { toast } from 'sonner';
 
 import Spinner from '../../../components/ui/Spinner';
 import Stat from '../../../components/ui/Stat';
-import { getArticles } from '../../../services/articleApi';
+import { deleteArticle, getAdminArticles } from '../../../services/articleApi';
 
 const cardAnim = {
   hidden: { opacity: 0, y: 20 },
@@ -26,64 +27,51 @@ const gradients = [
 ];
 
 function PanelAdminArticles() {
+  const queryClient = useQueryClient();
   const [onlyPublished, setOnlyPublished] = useState(false);
   const [search, setSearch] = useState('');
+  const [confirmDeleteId, setConfirmDeleteId] = useState(null);
 
-  const { data: articlesData, isLoading } = useQuery({
-    queryKey: ['articles'],
-    queryFn: () => getArticles({ limit: 50 }),
+  const {
+    data: articlesData,
+    isLoading,
+    isError,
+  } = useQuery({
+    queryKey: ['admin-articles', { limit: 100 }],
+    queryFn: () => getAdminArticles({ limit: 100 }),
   });
 
-  const rawArticles = Array.isArray(articlesData)
-    ? articlesData
-    : Array.isArray(articlesData?.data)
-      ? articlesData.data
-      : Array.isArray(articlesData?.articles)
-        ? articlesData.articles
-        : [];
+  const deleteMutation = useMutation({
+    mutationFn: (articleId) => deleteArticle(articleId),
+    onSuccess: () => {
+      toast.success('مقاله با موفقیت حذف شد.');
+      setConfirmDeleteId(null);
+      queryClient.invalidateQueries({ queryKey: ['admin-articles'] });
+      queryClient.invalidateQueries({ queryKey: ['articles'] });
+    },
+    onError: (err) => {
+      toast.error(err?.message || 'خطا در حذف مقاله.');
+    },
+  });
+
+  const rawArticles = Array.isArray(articlesData?.items)
+    ? articlesData.items
+    : [];
 
   const articles = rawArticles
-    .map((a, idx) => {
-      const authorName = a.author
-        ? `${a.author.first_name || ''} ${a.author.last_name || ''}`.trim() ||
-          a.author.mobile
-        : a.author_name || 'تحریریه کدکدا';
-      const tagsList = Array.isArray(a.tags) ? a.tags : [];
-      const firstTag = tagsList[0] || a.category || 'مقاله آموزشی';
-      const contentText = a.content_markdown || a.excerpt || '';
-      const excerptText =
-        a.excerpt ||
-        (contentText.length > 100
-          ? `${contentText.slice(0, 100)}...`
-          : contentText || 'مقاله تخصصی برنامه‌نویسی و توسعه نرم‌افزار');
-
-      return {
-        id: a.id || idx + 1,
-        slug: a.slug || '',
-        title: a.title || 'بدون عنوان',
-        excerpt: excerptText,
-        author: authorName,
-        category: firstTag,
-        categoryClass: 'bg-[#DCE5F4] text-[#193B73]',
-        isPublished: true,
-        status: 'منتشر شده',
-        statusClass: 'bg-[#DCFCE7] text-[#15803D]',
-        views: Number(a.views_count ?? a.views ?? 0).toLocaleString('fa-IR'),
-        date: a.created_at
-          ? new Date(a.created_at).toLocaleDateString('fa-IR')
-          : a.date || '۱۴۰۳/۰۵/۱۲',
-        readTime: a.readTime || '۸ دقیقه',
-        gradient: gradients[idx % gradients.length],
-      };
-    })
+    .map((a, idx) => ({
+      ...a,
+      gradient: gradients[idx % gradients.length],
+    }))
     .filter((article) => {
-      if (onlyPublished && !article.isPublished) return false;
+      if (onlyPublished && article.rawStatus !== 'published') return false;
       if (search.trim()) {
         const q = search.trim().toLowerCase();
         return (
           article.title.toLowerCase().includes(q) ||
           article.author.toLowerCase().includes(q) ||
-          article.category.toLowerCase().includes(q)
+          article.category.toLowerCase().includes(q) ||
+          article.slug.toLowerCase().includes(q)
         );
       }
       return true;
@@ -108,7 +96,6 @@ function PanelAdminArticles() {
 
         <Link
           to="/panel-admin/newArticles"
-          type="button"
           className="to-primary-600 inline-flex w-fit cursor-pointer items-center gap-8 rounded-xl bg-gradient-to-br from-[#1E4D9C] px-16 py-10 text-[11px] font-black whitespace-nowrap text-white shadow-[3px_3px_8px_0px_#193B734D] transition duration-200 hover:brightness-110"
         >
           <svg
@@ -182,7 +169,17 @@ function PanelAdminArticles() {
       </motion.div>
 
       {isLoading ? (
-        <Spinner />
+        <div className="mt-25 flex justify-center py-40">
+          <Spinner />
+        </div>
+      ) : isError ? (
+        <div className="mt-25 rounded-2xl bg-[#FEE2E2] p-20 text-center text-[12px] font-bold text-[#B91C1C]">
+          خطا در بارگذاری لیست مقالات. لطفاً دوباره تلاش کنید.
+        </div>
+      ) : articles.length === 0 ? (
+        <div className="mt-25 rounded-2xl bg-[#EDF1F8] p-32 text-center text-[12px] text-[#8A96B0] shadow-[-4px_-4px_12px_0px_#FFFFFFE5,_6px_6px_16px_0px_#A3B1C680]">
+          مقاله‌ای برای نمایش یافت نشد.
+        </div>
       ) : (
         <motion.section
           initial="hidden"
@@ -204,20 +201,29 @@ function PanelAdminArticles() {
               <div
                 className={`relative flex h-140 items-center justify-center overflow-hidden rounded-xl bg-gradient-to-br ${article.gradient} shadow-[inset_1px_1px_4px_0px_#FFFFFF40,_3px_3px_8px_0px_#193B734D]`}
               >
-                <svg
-                  xmlns="http://www.w3.org/2000/svg"
-                  fill="none"
-                  viewBox="0 0 24 24"
-                  strokeWidth={1.5}
-                  stroke="currentColor"
-                  className="h-56 w-56 text-white/90"
-                >
-                  <path
-                    strokeLinecap="round"
-                    strokeLinejoin="round"
-                    d="M12 7.5h1.5m-1.5 3h1.5m-7.5 3h7.5m-7.5 3h7.5m3-9h3.375c.621 0 1.125.504 1.125 1.125V18a2.25 2.25 0 0 1-2.25 2.25M16.5 7.5V18a2.25 2.25 0 0 0 2.25 2.25M16.5 7.5V4.875c0-.621-.504-1.125-1.125-1.125H4.125C3.504 3.75 3 4.254 3 4.875V18a2.25 2.25 0 0 0 2.25 2.25h13.5M6 7.5h3v3H6v-3Z"
+                {article.cover_url ? (
+                  <img
+                    src={article.cover}
+                    alt={article.title}
+                    className="h-full w-full object-cover"
+                    referrerPolicy="no-referrer"
                   />
-                </svg>
+                ) : (
+                  <svg
+                    xmlns="http://www.w3.org/2000/svg"
+                    fill="none"
+                    viewBox="0 0 24 24"
+                    strokeWidth={1.5}
+                    stroke="currentColor"
+                    className="h-56 w-56 text-white/90"
+                  >
+                    <path
+                      strokeLinecap="round"
+                      strokeLinejoin="round"
+                      d="M12 7.5h1.5m-1.5 3h1.5m-7.5 3h7.5m-7.5 3h7.5m3-9h3.375c.621 0 1.125.504 1.125 1.125V18a2.25 2.25 0 0 1-2.25 2.25M16.5 7.5V18a2.25 2.25 0 0 0 2.25 2.25M16.5 7.5V4.875c0-.621-.504-1.125-1.125-1.125H4.125C3.504 3.75 3 4.254 3 4.875V18a2.25 2.25 0 0 0 2.25 2.25h13.5M6 7.5h3v3H6v-3Z"
+                    />
+                  </svg>
+                )}
 
                 <span
                   className={`absolute top-10 right-10 rounded-full px-10 py-2 text-[10px] font-bold shadow-[0_0_8px_0_#00000026] ${article.statusClass}`}
@@ -237,7 +243,7 @@ function PanelAdminArticles() {
                   {article.title}
                 </h3>
                 <p className="line-clamp-2 text-[11px] leading-relaxed text-[#8A96B0]">
-                  {article.excerpt}
+                  {article.excerpt || 'بدون خلاصه'}
                 </p>
               </div>
 
@@ -257,9 +263,9 @@ function PanelAdminArticles() {
 
                 <div className="flex items-center gap-8">
                   <Link
-                    to={`/panel-admin/editArticle?slug=${article.slug || article.id}`}
-                    type="button"
-                    aria-label="ویرایش"
+                    to={`/panel-admin/articles/${article.id}/edit`}
+                    aria-label="ویرایش مقاله"
+                    title="ویرایش مقاله"
                     className="to-primary-600 flex h-32 w-32 cursor-pointer items-center justify-center rounded-lg bg-gradient-to-br from-[#1E4D9C] text-white shadow-[3px_3px_8px_0px_#193B734D] transition duration-200 hover:brightness-110"
                   >
                     <svg
@@ -277,6 +283,49 @@ function PanelAdminArticles() {
                       />
                     </svg>
                   </Link>
+
+                  {confirmDeleteId === article.id ? (
+                    <div className="flex items-center gap-6">
+                      <button
+                        type="button"
+                        disabled={deleteMutation.isPending}
+                        onClick={() => deleteMutation.mutate(article.id)}
+                        className="cursor-pointer rounded-lg bg-[#EF4444] px-10 py-6 text-[10px] font-bold text-white transition hover:brightness-110 disabled:opacity-50"
+                      >
+                        {deleteMutation.isPending ? '...' : 'تأیید حذف'}
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => setConfirmDeleteId(null)}
+                        className="cursor-pointer rounded-lg bg-[#E4E9F2] px-8 py-6 text-[10px] font-bold text-[#8A96B0] hover:text-[#1C2B4A]"
+                      >
+                        لغو
+                      </button>
+                    </div>
+                  ) : (
+                    <button
+                      type="button"
+                      onClick={() => setConfirmDeleteId(article.id)}
+                      aria-label="حذف مقاله"
+                      title="حذف مقاله"
+                      className="flex h-32 w-32 cursor-pointer items-center justify-center rounded-lg bg-[#FEE2E2] text-[#B91C1C] shadow-[-2px_-2px_5px_0px_#FFFFFFE5,_3px_3px_7px_0px_#A3B1C666] transition duration-200 hover:bg-[#EF4444] hover:text-white"
+                    >
+                      <svg
+                        xmlns="http://www.w3.org/2000/svg"
+                        fill="none"
+                        viewBox="0 0 24 24"
+                        strokeWidth={1.8}
+                        stroke="currentColor"
+                        className="h-16 w-16"
+                      >
+                        <path
+                          strokeLinecap="round"
+                          strokeLinejoin="round"
+                          d="m14.74 9-.346 9m-4.788 0L9.26 9m9.968-3.21c.342.052.682.107 1.022.166m-1.022-.165L18.16 19.673a2.25 2.25 0 0 1-2.244 2.077H8.084a2.25 2.25 0 0 1-2.244-2.077L4.772 5.79m14.456 0a48.108 48.108 0 0 0-3.478-.397m-12 .562c.34-.059.68-.114 1.022-.165m0 0a48.11 48.11 0 0 1 3.478-.397m7.5 0v-.916c0-1.18-.91-2.164-2.09-2.201a51.964 51.964 0 0 0-3.32 0c-1.18.037-2.09 1.022-2.09 2.201v.916m7.5 0a48.667 48.667 0 0 0-7.5 0"
+                        />
+                      </svg>
+                    </button>
+                  )}
                 </div>
               </div>
             </motion.article>

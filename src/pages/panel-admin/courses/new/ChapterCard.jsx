@@ -1,7 +1,6 @@
 import { AnimatePresence, motion } from 'framer-motion';
 
 import Field from '../../../../components/ui/Field';
-import FileInput from '../../../../components/ui/FileInput';
 import ToggleSwitch from '../../../../components/ui/ToggleSwitch';
 import { inputClass } from './constants';
 
@@ -12,8 +11,6 @@ export default function ChapterCard({
   onToggle,
   episodeForm,
   setEpisodeForm,
-  episodeVideoName,
-  setEpisodeVideoName,
   onAddEpisode,
 }) {
   return (
@@ -92,12 +89,12 @@ export default function ChapterCard({
                 )}
                 <span
                   className={`rounded-full px-10 py-2 text-[10px] font-bold ${
-                    ep.video
+                    ep.video_url
                       ? 'bg-[#DCE5F4] text-[#193B73]'
                       : 'bg-[#FFF3DC] text-[#B07D00]'
                   }`}
                 >
-                  {ep.video ? 'ویدیو دارد' : 'بدون ویدیو'}
+                  {ep.video_url ? 'ویدیو دارد' : 'بدون ویدیو'}
                 </span>
               </div>
             </div>
@@ -133,7 +130,7 @@ export default function ChapterCard({
                     className={inputClass}
                   />
                 </Field>
-                <Field label="مدت زمان">
+                <Field label="مدت زمان" required>
                   <input
                     type="text"
                     value={episodeForm.duration}
@@ -149,17 +146,19 @@ export default function ChapterCard({
                 </Field>
               </div>
               <div className="mt-12 grid grid-cols-1 gap-12 md:grid-cols-2">
-                <Field label="فایل ویدیو">
-                  <FileInput
-                    fileName={episodeVideoName}
-                    accept="video/*"
-                    onChange={(e) => {
-                      const f = e.target.files?.[0];
-                      if (f) {
-                        setEpisodeVideoName(f.name);
-                        setEpisodeForm((prev) => ({ ...prev, video: f }));
-                      }
-                    }}
+                <Field label="آدرس ویدیو (Video URL)" required>
+                  <input
+                    type="text"
+                    dir="ltr"
+                    value={episodeForm.video_url}
+                    onChange={(e) =>
+                      setEpisodeForm((prev) => ({
+                        ...prev,
+                        video_url: e.target.value,
+                      }))
+                    }
+                    placeholder="https://cdn.kadcoda.ir/videos/ep1.mp4"
+                    className={inputClass}
                   />
                 </Field>
                 <ToggleSwitch

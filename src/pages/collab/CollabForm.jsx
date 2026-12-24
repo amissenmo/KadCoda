@@ -1,5 +1,16 @@
-import { useReducer, useState } from 'react';
+import { useEffect, useReducer, useRef, useState } from 'react';
 
+import { useMutation } from '@tanstack/react-query';
+import { toast } from 'sonner';
+
+import { useAuth } from '../../contexts/AuthContext';
+import {
+  ALLOWED_RESUME_EXTENSIONS,
+  extractPublicApiError,
+  MAX_RESUME_BYTES,
+  normalizeIranianPhone,
+  submitCollab,
+} from '../../services/publicApi';
 import CollabFormFields from './CollabFormFields';
 import CollabIllustration from './CollabIllustration';
 import ContactInfo from './ContactInfo';
@@ -18,8 +29,20 @@ function formReducer(state, action) {
   switch (action.type) {
     case 'SET_FIELD':
       return { ...state, [action.field]: action.value };
+    case 'PREFILL_USER':
+      return {
+        ...state,
+        fullName: state.fullName || action.user?.full_name || '',
+        phone: state.phone || action.user?.mobile || '',
+        email: state.email || action.user?.email || '',
+      };
     case 'RESET':
-      return initialState;
+      return {
+        ...initialState,
+        fullName: action.user?.full_name || '',
+        phone: action.user?.mobile || '',
+        email: action.user?.email || '',
+      };
     default:
       return state;
   }
@@ -32,9 +55,11 @@ const collabOptions = [
   'سرمایه‌گذاری',
 ];
 
+const EMAIL_PATTERN = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
+const MOBILE_PATTERN = /^09\d{9}$/;
+
 // ---------- Component ----------
 export default function CollabForm({
-  isLoggedIn = false,
   contact = {
     address: 'قزوین پارک علم فناوری',
     phone: '+98-933 151 6505',
@@ -42,49 +67,160 @@ export default function CollabForm({
   },
   onSubmit,
 }) {
+  const { user, isAuthenticated } = useAuth();
   const [form, dispatch] = useReducer(formReducer, initialState);
+  const [resumeFile, setResumeFile] = useState(null);
   const [dropdownOpen, setDropdownOpen] = useState(false);
-  const [submittedMsg, setSubmittedMsg] = useState('');
+  const [statusMessage, setStatusMessage] = useState({ type: '', text: '' });
+  const fileInputRef = useRef(null);
+
+  useEffect(() => {
+    if (user) {
+      dispatch({ type: 'PREFILL_USER', user });
+    }
+  }, [user]);
+
+  const collabMutation = useMutation({
+    mutationFn: submitCollab,
+    onSuccess: (data) => {
+      const successMsg =
+        data?.message ||
+        'درخواست همکاری شما با موفقیت ثبت شد. تیم ما پس از بررسی با شما تماس خواهد گرفت.';
+      setStatusMessage({ type: 'success', text: successMsg });
+      toast.success(successMsg);
+
+      if (onSubmit) {
+        onSubmit({ ...form, hasResume: Boolean(resumeFile) });
+      }
+
+      setResumeFile(null);
+      if (fileInputRef.current) {
+        fileInputRef.current.value = '';
+      }
+      dispatch({ type: 'RESET', user });
+    },
+    onError: (error) => {
+      const errMsg = extractPublicApiError(
+        error,
+        'خطا در ارسال درخواست همکاری. لطفاً دقایقی دیگر مجدداً تلاش کنید.',
+      );
+      setStatusMessage({ type: 'error', text: errMsg });
+      toast.error(errMsg);
+    },
+  });
 
   const handleChange = (field) => (e) => {
+    setStatusMessage({ type: '', text: '' });
     dispatch({ type: 'SET_FIELD', field, value: e.target.value });
   };
 
   const handleSelectType = (option) => {
+    setStatusMessage({ type: '', text: '' });
     dispatch({ type: 'SET_FIELD', field: 'collabType', value: option });
     setDropdownOpen(false);
   };
 
-  const handleFile = (e) => {
-    const file = e.target.files?.[0];
-
-    if (file) {
-      dispatch({
-        type: 'SET_FIELD',
-        field: 'fileName',
-        value: file.name,
-      });
+  const handleClearFile = () => {
+    setResumeFile(null);
+    dispatch({ type: 'SET_FIELD', field: 'fileName', value: '' });
+    if (fileInputRef.current) {
+      fileInputRef.current.value = '';
     }
   };
 
-  const handleSubmit = () => {
-    if (!isLoggedIn) {
-      setSubmittedMsg(
-        'برای ارسال فرم، لازم است ابتدا وارد حساب کاربری خود شوید.',
-      );
+  const handleFile = (e) => {
+    const file = e.target.files?.[0];
+    setStatusMessage({ type: '', text: '' });
+
+    if (!file) {
+      handleClearFile();
       return;
     }
 
-    if (!form.fullName || !form.phone) {
-      setSubmittedMsg('لطفاً نام و شماره تماس را وارد کنید.');
+    const lowerName = file.name.toLowerCase();
+    const hasAllowedExt = ALLOWED_RESUME_EXTENSIONS.some((ext) =>
+      lowerName.endsWith(ext),
+    );
+    if (!hasAllowedExt) {
+      const msg = 'تنها فایل‌های رزومه با فرمت PDF یا DOCX مجاز هستند.';
+      setStatusMessage({ type: 'error', text: msg });
+      toast.error(msg);
+      handleClearFile();
       return;
     }
 
-    setSubmittedMsg('فرم شما با موفقیت ارسال شد.');
+    if (file.size === 0 || file.size > MAX_RESUME_BYTES) {
+      const msg = 'حجم فایل رزومه باید بیشتر از ۰ و حداکثر ۵ مگابایت باشد.';
+      setStatusMessage({ type: 'error', text: msg });
+      toast.error(msg);
+      handleClearFile();
+      return;
+    }
 
-    if (onSubmit) onSubmit(form);
+    setResumeFile(file);
+    dispatch({
+      type: 'SET_FIELD',
+      field: 'fileName',
+      value: file.name,
+    });
+  };
 
-    dispatch({ type: 'RESET' });
+  const handleSubmit = (e) => {
+    e.preventDefault();
+
+    const fullName = form.fullName.trim();
+    const normalizedPhone = normalizeIranianPhone(form.phone);
+    const email = form.email.trim();
+    const collabType = form.collabType.trim();
+    const message = form.notes.trim();
+
+    if (fullName.length < 2 || fullName.length > 150) {
+      const msg = 'نام و نام خانوادگی باید بین ۲ تا ۱۵۰ کاراکتر باشد.';
+      setStatusMessage({ type: 'error', text: msg });
+      toast.error(msg);
+      return;
+    }
+
+    if (!MOBILE_PATTERN.test(normalizedPhone)) {
+      const msg =
+        'لطفاً یک شماره موبایل معتبر ایرانی وارد کنید (مثال: 09123456789).';
+      setStatusMessage({ type: 'error', text: msg });
+      toast.error(msg);
+      return;
+    }
+
+    if (!EMAIL_PATTERN.test(email)) {
+      const msg = 'لطفاً یک آدرس ایمیل معتبر وارد کنید.';
+      setStatusMessage({ type: 'error', text: msg });
+      toast.error(msg);
+      return;
+    }
+
+    if (!collabOptions.includes(collabType)) {
+      const msg = 'لطفاً نوع همکاری مورد نظر خود را انتخاب کنید.';
+      setStatusMessage({ type: 'error', text: msg });
+      toast.error(msg);
+      return;
+    }
+
+    if (message.length < 10 || message.length > 3000) {
+      const msg = 'توضیحات درخواست همکاری باید حداقل ۱۰ کاراکتر باشد.';
+      setStatusMessage({ type: 'error', text: msg });
+      toast.error(msg);
+      return;
+    }
+
+    const formData = new FormData();
+    formData.append('full_name', fullName);
+    formData.append('phone', normalizedPhone);
+    formData.append('email', email);
+    formData.append('collab_type', collabType);
+    formData.append('message', message);
+    if (resumeFile) {
+      formData.append('resume', resumeFile);
+    }
+
+    collabMutation.mutate(formData);
   };
 
   return (
@@ -97,7 +233,7 @@ export default function CollabForm({
       <div className="relative z-10 flex w-full flex-col pt-32 pb-40 sm:pb-56 md:pt-64">
         <div className="relative flex w-full max-w-980 flex-col rounded-3xl border border-white/20 bg-white shadow-2xl sm:mx-auto sm:w-[calc(100%-32px)] md:w-full md:flex-row">
           <div className="grid w-full gap-40 p-16 sm:p-32 md:grid-cols-2 lg:p-40">
-            <div>
+            <form onSubmit={handleSubmit}>
               <h1 className="text-primary-800 mb-8 text-xl font-bold tracking-tight sm:text-2xl md:text-[26px]">
                 فرم همکاری با ما!
               </h1>
@@ -114,21 +250,33 @@ export default function CollabForm({
                 handleSelectType={handleSelectType}
                 setDropdownOpen={setDropdownOpen}
                 handleFile={handleFile}
+                handleClearFile={handleClearFile}
+                fileInputRef={fileInputRef}
+                disabled={collabMutation.isPending}
               />
 
               <p className="text-primary-500 mt-16 text-xs leading-24">
-                برای ارسال فرم، لازم است ابتدا وارد حساب کاربری خود شوید.
+                {isAuthenticated
+                  ? 'درخواست همکاری با اطلاعات حساب کاربری شما ثبت خواهد شد.'
+                  : 'می‌توانید بدون ورود به حساب کاربری نیز درخواست خود را ارسال کنید.'}
               </p>
 
-              {submittedMsg && (
-                <p className="mt-8 text-sm font-medium text-blue-700">
-                  {submittedMsg}
+              {statusMessage.text && (
+                <p
+                  className={`mt-8 text-sm font-medium ${
+                    statusMessage.type === 'error'
+                      ? 'text-error-600'
+                      : 'text-success-600'
+                  }`}
+                >
+                  {statusMessage.text}
                 </p>
               )}
 
               <button
-                onClick={handleSubmit}
-                className="bg-primary-600 text-primary-50 hover:bg-primary-800 mt-16 flex w-full items-center justify-center gap-8 rounded-xl py-12 text-sm font-medium transition-colors sm:text-base"
+                type="submit"
+                disabled={collabMutation.isPending}
+                className="bg-primary-600 text-primary-50 hover:bg-primary-800 mt-16 flex w-full cursor-pointer items-center justify-center gap-8 rounded-xl py-12 text-sm font-medium transition-colors disabled:cursor-not-allowed disabled:opacity-60 sm:text-base"
               >
                 <svg
                   xmlns="http://www.w3.org/2000/svg"
@@ -144,9 +292,11 @@ export default function CollabForm({
                     d="M6 12 3.27 3.125a.75.75 0 0 1 .99-.95l16.74 7.163a.75.75 0 0 1 0 1.374L4.26 17.875a.75.75 0 0 1-.99-.95L6 12Zm0 0h9.75"
                   />
                 </svg>
-                ارسال فرم کامل همکاری
+                {collabMutation.isPending
+                  ? 'در حال ارسال درخواست...'
+                  : 'ارسال فرم کامل همکاری'}
               </button>
-            </div>
+            </form>
 
             <div className="flex flex-col">
               <CollabIllustration />

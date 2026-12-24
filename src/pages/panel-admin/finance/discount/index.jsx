@@ -8,31 +8,10 @@ import { Link, useNavigate } from 'react-router';
 import { toast } from 'sonner';
 
 import Field from '../../../../components/ui/Field';
-import FilterSelect from '../../../../components/ui/FilterSelect';
 import SectionHeader from '../../../../components/ui/SectionHeader';
 import ToggleSwitch from '../../../../components/ui/ToggleSwitch';
 import { createDiscount } from '../../../../services/adminApi';
 import { adminDiscountCreateSchema } from '../../../../validation/admin.schema';
-
-const typeOptions = [
-  { value: 'percent', label: 'درصدی' },
-  { value: 'fixed', label: 'مبلغ ثابت (تومان)' },
-];
-
-const scopeOptions = [
-  { value: 'all', label: 'همه دوره‌ها' },
-  { value: 'specific', label: 'دوره‌های انتخابی' },
-  { value: 'category', label: 'دسته‌بندی خاص' },
-];
-
-const categoryOptions = [
-  { value: '', label: 'انتخاب دسته‌بندی' },
-  { value: 'python', label: 'پایتون' },
-  { value: 'frontend', label: 'فرانت‌اند' },
-  { value: 'backend', label: 'بک‌اند' },
-  { value: 'design', label: 'طراحی' },
-  { value: 'data', label: 'علم داده' },
-];
 
 const inputClass =
   'w-full rounded-xl bg-[#E4E9F2] px-12 py-10 text-[11px] text-[#1C2B4A] placeholder-[#8A96B0] shadow-[inset_-2px_-2px_4px_0px_#FFFFFFCC,_inset_2px_2px_5px_0px_#A3B1C666] outline-none transition';
@@ -52,16 +31,10 @@ function PanelAdminDiscountCreate() {
     resolver: zodResolver(adminDiscountCreateSchema),
     defaultValues: {
       code: '',
-      type: 'percent',
-      amount: '',
-      max_discount: '',
-      min_purchase: '',
-      usage_limit: '100',
-      per_user_limit: '1',
-      scope: 'all',
-      category_id: '',
-      start_date: '',
-      end_date: '',
+      percent: '',
+      max_discount_amount: '',
+      max_uses: '',
+      expires_at: '',
       is_active: true,
     },
   });
@@ -70,9 +43,7 @@ function PanelAdminDiscountCreate() {
 
   const canSubmit =
     (watched.code || '').trim() !== '' &&
-    String(watched.amount ?? '').trim() !== '' &&
-    (watched.start_date || '').trim() !== '' &&
-    (watched.end_date || '').trim() !== '';
+    String(watched.percent ?? '').trim() !== '';
 
   const generateCode = () => {
     const chars = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789';
@@ -89,17 +60,24 @@ function PanelAdminDiscountCreate() {
     mutationFn: (data) =>
       createDiscount({
         code: data.code.trim().toUpperCase(),
-        percent: Math.min(Math.max(Number(data.amount) || 20, 1), 100),
-        max_uses: Number(data.usage_limit) || 100,
-        expires_at: data.end_date,
+        percent: Math.min(Math.max(Number(data.percent) || 1, 1), 100),
+        max_discount_amount: Number(data.max_discount_amount) || 0,
+        max_uses: Number(data.max_uses) || 0,
+        expires_at: data.expires_at ? data.expires_at.trim() : '',
+        is_active: Boolean(data.is_active),
       }),
-    onSuccess: () => {
-      toast.success('کد تخفیف با موفقیت ایجاد شد.');
+    onSuccess: (res) => {
+      toast.success(res?.message || 'کد تخفیف با موفقیت ایجاد شد.');
       queryClient.invalidateQueries({ queryKey: ['admin-discounts'] });
       navigate('/panel-admin/finance');
     },
     onError: (err) => {
-      toast.error(err?.message || 'خطا در ایجاد کد تخفیف.');
+      const msg =
+        err?.response?.data?.detail ||
+        err?.response?.data?.message ||
+        err?.message ||
+        'خطا در ایجاد کد تخفیف.';
+      toast.error(msg);
     },
   });
 
@@ -107,10 +85,8 @@ function PanelAdminDiscountCreate() {
     createMutation.mutate(data);
   };
 
-  const isPercent = (watched.type || 'percent') === 'percent';
-
   return (
-    <form onSubmit={handleSubmit(onSubmit)}>
+    <form onSubmit={handleSubmit(onSubmit)} noValidate>
       <motion.div
         initial={{ opacity: 0, x: -40 }}
         animate={{ opacity: 1, x: 0 }}
@@ -122,7 +98,7 @@ function PanelAdminDiscountCreate() {
             افزودن کد تخفیف
           </h1>
           <p className="pt-8 text-[12px] text-[#8A96B0]">
-            کد تخفیف جدید بسازید و شرایط استفاده از آن را تعیین کنید
+            کد تخفیف جدید بسازید و سقف و تاریخ اعتبار آن را تعیین کنید
           </p>
         </div>
 
@@ -139,7 +115,12 @@ function PanelAdminDiscountCreate() {
       >
         <SectionHeader title="اطلاعات کد تخفیف" />
         <div className="grid grid-cols-1 gap-20 md:grid-cols-2">
-          <Field label="کد تخفیف" required hint="حروف بزرگ و اعداد">
+          <Field
+            label="کد تخفیف"
+            required
+            hint="حروف بزرگ و اعداد"
+            error={errors.code?.message}
+          >
             <div className="flex gap-8">
               <input
                 type="text"
@@ -198,94 +179,49 @@ function PanelAdminDiscountCreate() {
                 )}
               </button>
             </div>
-            {errors.code && (
-              <span className="text-[10px] font-bold text-red-500">
-                {errors.code.message}
-              </span>
-            )}
           </Field>
 
-          <Field label="نوع تخفیف">
-            <FilterSelect
-              options={typeOptions}
-              value={watched.type || 'percent'}
-              onChange={(v) => setValue('type', v)}
+          <Field
+            label="درصد تخفیف"
+            required
+            hint="عددی بین ۱ تا ۱۰۰"
+            error={errors.percent?.message}
+          >
+            <input
+              type="number"
+              min="1"
+              max="100"
+              {...register('percent')}
+              placeholder="20"
+              className={inputClass}
             />
           </Field>
         </div>
 
         <div className="mt-20 grid grid-cols-1 gap-20 md:grid-cols-2">
           <Field
-            label={isPercent ? 'درصد تخفیف' : 'مبلغ تخفیف (تومان)'}
-            required
-            hint={isPercent ? 'عددی بین ۱ تا ۱۰۰' : 'مبلغ ثابت تخفیف'}
+            label="حداکثر سقف تخفیف (تومان)"
+            hint="اختیاری — ۰ یا خالی = بدون سقف"
+            error={errors.max_discount_amount?.message}
           >
             <input
               type="number"
-              {...register('amount')}
-              placeholder={isPercent ? '۲۰' : '۲۰۰۰۰۰'}
-              className={inputClass}
-            />
-            {errors.amount && (
-              <span className="text-[10px] font-bold text-red-500">
-                {errors.amount.message}
-              </span>
-            )}
-          </Field>
-          {isPercent ? (
-            <Field
-              label="حداکثر سقف تخفیف (تومان)"
-              hint="در صورت خالی بودن، بدون سقف اعمال می‌شود"
-            >
-              <input
-                type="number"
-                {...register('max_discount')}
-                placeholder="۵۰۰۰۰۰"
-                className={inputClass}
-              />
-            </Field>
-          ) : (
-            <Field label="حداقل مبلغ خرید (تومان)">
-              <input
-                type="number"
-                {...register('min_purchase')}
-                placeholder="۵۰۰۰۰۰"
-                className={inputClass}
-              />
-            </Field>
-          )}
-        </div>
-      </motion.div>
-
-      <motion.div
-        initial={{ opacity: 0, x: -40 }}
-        animate={{ opacity: 1, x: 0 }}
-        transition={{ duration: 0.5, delay: 0.1, ease: 'easeOut' }}
-        className="mt-20 rounded-2xl bg-[#EDF1F8] p-20 shadow-[-4px_-4px_12px_0px_#FFFFFFE5,_6px_6px_16px_0px_#A3B1C680]"
-      >
-        <SectionHeader title="محدودیت‌ها" />
-        <div className="grid grid-cols-1 gap-20 md:grid-cols-3">
-          <Field label="حداقل مبلغ خرید (تومان)" hint="اختیاری">
-            <input
-              type="number"
-              {...register('min_purchase')}
-              placeholder="۵۰۰۰۰۰"
+              min="0"
+              {...register('max_discount_amount')}
+              placeholder="500000"
               className={inputClass}
             />
           </Field>
-          <Field label="سقف کل استفاده" hint="اختیاری — خالی = بدون سقف">
+          <Field
+            label="سقف کل استفاده"
+            hint="اختیاری — ۰ یا خالی = بدون محدودیت"
+            error={errors.max_uses?.message}
+          >
             <input
               type="number"
-              {...register('usage_limit')}
-              placeholder="۱۰۰"
-              className={inputClass}
-            />
-          </Field>
-          <Field label="سقف استفاده هر کاربر">
-            <input
-              type="number"
-              {...register('per_user_limit')}
-              placeholder="1"
+              min="0"
+              {...register('max_uses')}
+              placeholder="100"
               className={inputClass}
             />
           </Field>
@@ -298,72 +234,28 @@ function PanelAdminDiscountCreate() {
         transition={{ duration: 0.5, delay: 0.15, ease: 'easeOut' }}
         className="mt-20 rounded-2xl bg-[#EDF1F8] p-20 shadow-[-4px_-4px_12px_0px_#FFFFFFE5,_6px_6px_16px_0px_#A3B1C680]"
       >
-        <SectionHeader title="اعمال تخفیف" />
+        <SectionHeader title="تاریخ اعتبار و وضعیت" />
         <div className="grid grid-cols-1 gap-20 md:grid-cols-2">
-          <Field label="محدوده اعمال">
-            <FilterSelect
-              options={scopeOptions}
-              value={watched.scope || 'all'}
-              onChange={(v) => setValue('scope', v)}
+          <Field
+            label="تاریخ انقضا (میلادی)"
+            hint="اختیاری — خالی = بدون تاریخ انقضا"
+            error={errors.expires_at?.message}
+          >
+            <input
+              type="date"
+              dir="ltr"
+              {...register('expires_at')}
+              className={inputClass}
             />
           </Field>
-
-          {watched.scope === 'category' && (
-            <Field label="دسته‌بندی">
-              <FilterSelect
-                options={categoryOptions}
-                value={watched.category_id || ''}
-                onChange={(v) => setValue('category_id', v)}
-              />
-            </Field>
-          )}
-        </div>
-
-        {watched.scope === 'specific' && (
-          <div className="mt-20 rounded-xl bg-[#E4E9F2] p-16 shadow-[inset_-2px_-2px_4px_0px_#FFFFFFCC,_inset_2px_2px_5px_0px_#A3B1C666]">
-            <p className="text-[11px] font-bold text-[#1C2B4A]">
-              انتخاب دوره‌ها
-            </p>
-            <p className="mt-4 text-[10px] text-[#8A96B0]">
-              این کد تخفیف برای دوره‌های منتخب اعمال خواهد شد.
-            </p>
+          <div className="flex items-end">
+            <ToggleSwitch
+              checked={Boolean(watched.is_active)}
+              onChange={(v) => setValue('is_active', v)}
+              label="کد تخفیف فعال باشد"
+              description="در صورت خاموش بودن، کاربران نمی‌توانند از آن استفاده کنند"
+            />
           </div>
-        )}
-      </motion.div>
-
-      <motion.div
-        initial={{ opacity: 0, x: -40 }}
-        animate={{ opacity: 1, x: 0 }}
-        transition={{ duration: 0.5, delay: 0.2, ease: 'easeOut' }}
-        className="mt-20 rounded-2xl bg-[#EDF1F8] p-20 shadow-[-4px_-4px_12px_0px_#FFFFFFE5,_6px_6px_16px_0px_#A3B1C680]"
-      >
-        <SectionHeader title="بازه زمانی و وضعیت" />
-        <div className="grid grid-cols-1 gap-20 md:grid-cols-2">
-          <Field label="تاریخ شروع" required>
-            <input
-              type="text"
-              {...register('start_date')}
-              placeholder="۱۴۰۳/۰۵/۰۱"
-              className={inputClass}
-            />
-          </Field>
-          <Field label="تاریخ اعتبار (پایان)" required>
-            <input
-              type="text"
-              {...register('end_date')}
-              placeholder="۱۴۰۳/۰۷/۰۱"
-              className={inputClass}
-            />
-          </Field>
-        </div>
-
-        <div className="mt-20">
-          <ToggleSwitch
-            checked={Boolean(watched.is_active)}
-            onChange={(v) => setValue('is_active', v)}
-            label="کد تخفیف فعال باشد"
-            description="در صورت خاموش بودن، کاربران نمی‌توانند از آن استفاده کنند"
-          />
         </div>
       </motion.div>
 

@@ -2,7 +2,10 @@ package server
 
 import (
 	"context"
+	"log"
 	"net/http"
+	"os"
+	"strings"
 	"time"
 
 	"github.com/gin-contrib/gzip"
@@ -17,6 +20,7 @@ import (
 	"kadcoda-backend/pkg/middleware"
 	"kadcoda-backend/pkg/payment"
 	"kadcoda-backend/pkg/sms"
+	"kadcoda-backend/pkg/storage"
 )
 
 // Dependencies aggregates core infrastructure dependencies injected into the HTTP server.
@@ -55,11 +59,24 @@ func NewRouter(deps Dependencies) *gin.Engine {
 	})
 
 	// Initialize Services & Controllers
-	smsProvider := sms.NewSmsIrProvider("zUbhSXLP62aMVEExljNxEZVbaYwNNiXeXBXyrFkOq7VNrOtk")
+	smsAPIKey := strings.TrimSpace(os.Getenv("SMS_IR_API_KEY"))
+	appEnv := strings.TrimSpace(os.Getenv("APP_ENV"))
+	var smsProvider sms.Provider
+	if smsAPIKey == "" {
+		if strings.EqualFold(appEnv, "production") {
+			log.Println("[CRITICAL] SMS_IR_API_KEY is not set in production; SMS OTP delivery will fail until configured")
+			smsProvider = sms.NewSmsIrProvider("")
+		} else {
+			log.Println("[WARNING] SMS_IR_API_KEY is not set; using no-op SMS provider for non-production environment")
+			smsProvider = sms.NewNoopProvider()
+		}
+	} else {
+		smsProvider = sms.NewSmsIrProvider(smsAPIKey)
+	}
 	authService := services.NewAuthService(deps.DB, deps.Redis, smsProvider)
 	authController := controllers.NewAuthController(authService)
 
-	courseService := services.NewCourseService(deps.DB)
+	courseService := services.NewCourseService(deps.DB, deps.Redis)
 	courseController := controllers.NewCourseController(courseService)
 
 	zarinpalGateway := payment.NewZarinpalGateway()
@@ -70,7 +87,7 @@ func NewRouter(deps Dependencies) *gin.Engine {
 	supportService := services.NewSupportService(deps.DB)
 	supportController := controllers.NewSupportController(supportService)
 
-	articleService := services.NewArticleService(deps.DB)
+	articleService := services.NewArticleService(deps.DB, deps.Redis)
 	articleController := controllers.NewArticleController(articleService)
 
 	userService := services.NewUserService(deps.DB)
@@ -78,6 +95,18 @@ func NewRouter(deps Dependencies) *gin.Engine {
 
 	adminService := services.NewAdminService(deps.DB)
 	adminController := controllers.NewAdminController(adminService)
+
+	certificateService := services.NewCertificateService(deps.DB, deps.Redis)
+	certificateController := controllers.NewCertificateController(certificateService)
+
+	uploadController := controllers.NewUploadController(storage.ResolveUploadDir())
+
+	inquiryService := services.NewInquiryService(deps.DB)
+	inquiryController := controllers.NewInquiryController(inquiryService, storage.ResolveUploadDir())
+
+	// Public safe serving of uploaded certificate signature images (UUID-validated, no directory listing)
+	// NOTE: Private resumes under <uploadDir>/resumes are NEVER served publicly.
+	router.GET("/uploads/signatures/:filename", uploadController.ServeSignature)
 
 	v1 := router.Group("/api/v1")
 	{
@@ -91,9 +120,13 @@ func NewRouter(deps Dependencies) *gin.Engine {
 			authGroup.POST("/otp/verify", authController.VerifyOTP)
 			authGroup.POST("/register", authController.Register)
 			authGroup.POST("/login", authController.Login)
+			authGroup.POST("/password/reset", authController.ResetPassword)
 			authGroup.POST("/refresh", authController.Refresh)
 			authGroup.POST("/logout", authController.Logout)
 		}
+
+		// Public Categories endpoint (Cached in Redis for 10 minutes)
+		v1.GET("/categories", middleware.RedisCache(deps.Redis, 10*time.Minute), courseController.ListCategories)
 
 		// Public Course Catalog endpoints (Cached in Redis for 10 minutes)
 		coursesGroup := v1.Group("/courses")
@@ -108,6 +141,18 @@ func NewRouter(deps Dependencies) *gin.Engine {
 			articlesGroup.GET("", middleware.RedisCache(deps.Redis, 10*time.Minute), articleController.ListArticles)
 			articlesGroup.GET("/:slug", middleware.RedisCache(deps.Redis, 10*time.Minute), articleController.GetArticleBySlug)
 		}
+
+		// Public Certificate Verification endpoint (Rate Limited: 30 req/min per IP, Cached 10 min)
+		v1.GET(
+			"/certificates/:credentialId",
+			middleware.RateLimit(deps.Redis, 30, 60),
+			middleware.RedisCache(deps.Redis, 10*time.Minute),
+			certificateController.GetPublicCertificate,
+		)
+
+		// Public Contact & Collaboration Forms (Rate Limited: 5 req/min per IP)
+		v1.POST("/contact", middleware.RateLimit(deps.Redis, 5, 60), inquiryController.SubmitContact)
+		v1.POST("/collab", middleware.RateLimit(deps.Redis, 5, 60), inquiryController.SubmitCollab)
 
 		// Public Payment Gateway Callback (Bank redirects directly without JWT headers)
 		v1.GET("/checkout/callback", checkoutController.Callback)
@@ -128,9 +173,10 @@ func NewRouter(deps Dependencies) *gin.Engine {
 			userGroup.GET("/profile", userController.GetProfile)
 			userGroup.PUT("/profile", userController.UpdateProfile)
 			userGroup.PUT("/password", userController.ChangePassword)
+			userGroup.GET("/notifications/preferences", userController.GetNotificationPreferences)
+			userGroup.PUT("/notifications/preferences", userController.UpdateNotificationPreferences)
 			userGroup.GET("/courses", courseController.GetUserCourses)
-			userGroup.POST("/checkout/validate-discount", checkoutController.ValidateDiscount)
-			userGroup.POST("/checkout/pay", checkoutController.Pay)
+			userGroup.GET("/certificates", certificateController.ListMyCertificates)
 		}
 
 		// Support Ticket endpoints (RBAC: student, admin)
@@ -155,15 +201,33 @@ func NewRouter(deps Dependencies) *gin.Engine {
 			adminGroup.GET("/discounts", adminController.ListDiscounts)
 			adminGroup.POST("/discounts", adminController.CreateDiscount)
 
+			adminGroup.POST("/categories", courseController.CreateCategory)
+
+			adminGroup.GET("/courses", courseController.ListAdminCourses)
+			adminGroup.GET("/courses/:id", courseController.GetAdminCourseByID)
 			adminGroup.POST("/courses", courseController.CreateCourse)
+			adminGroup.PUT("/courses/:id", courseController.UpdateCourse)
 			adminGroup.POST("/courses/:id/chapters", courseController.AddChapter)
 			adminGroup.POST("/chapters/:id/episodes", courseController.AddEpisode)
 
+			adminGroup.GET("/courses/:id/students", certificateController.ListCourseStudents)
+			adminGroup.PATCH("/courses/:id/students/:studentId/completion", certificateController.UpdateEnrollmentCompletion)
+			adminGroup.GET("/courses/:id/students/:studentId/certificate", certificateController.GetAdminCertificateDetail)
+			adminGroup.POST("/courses/:id/students/:studentId/certificate", certificateController.IssueOrUpdateCertificate)
+			adminGroup.POST("/uploads/signatures", uploadController.UploadSignature)
+
+			adminGroup.GET("/articles", articleController.ListAdminArticles)
+			adminGroup.GET("/articles/:id", articleController.GetAdminArticleByID)
 			adminGroup.POST("/articles", articleController.CreateArticle)
 			adminGroup.PUT("/articles/:id", articleController.UpdateArticle)
+			adminGroup.DELETE("/articles/:id", articleController.DeleteArticle)
 
 			adminGroup.GET("/support/tickets", supportController.GetAdminTickets)
 			adminGroup.PUT("/support/tickets/:id/status", adminController.UpdateTicketStatus)
+
+			adminGroup.GET("/contacts", inquiryController.ListAdminContacts)
+			adminGroup.GET("/collabs", inquiryController.ListAdminCollabs)
+			adminGroup.GET("/uploads/resumes/:filename", inquiryController.DownloadResume)
 		}
 	}
 

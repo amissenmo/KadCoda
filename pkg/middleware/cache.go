@@ -68,3 +68,41 @@ func RedisCache(redisClient *redis.Client, ttl time.Duration) gin.HandlerFunc {
 		}
 	}
 }
+
+// InvalidateHTTPCache scans and deletes cached HTTP response keys in Redis using non-blocking SCAN.
+// Never uses Redis KEYS. If no patterns are supplied, it defaults to "cache:http:*".
+func InvalidateHTTPCache(ctx context.Context, redisClient *redis.Client, patterns ...string) error {
+	if redisClient == nil {
+		return nil
+	}
+
+	if len(patterns) == 0 {
+		patterns = []string{"cache:http:*"}
+	}
+
+	scanCtx, cancel := context.WithTimeout(ctx, 3*time.Second)
+	defer cancel()
+
+	for _, pattern := range patterns {
+		var cursor uint64
+		for {
+			keys, nextCursor, err := redisClient.Scan(scanCtx, cursor, pattern, 100).Result()
+			if err != nil {
+				return err
+			}
+			if len(keys) > 0 {
+				if err := redisClient.Unlink(scanCtx, keys...).Err(); err != nil {
+					if delErr := redisClient.Del(scanCtx, keys...).Err(); delErr != nil {
+						return delErr
+					}
+				}
+			}
+			cursor = nextCursor
+			if cursor == 0 {
+				break
+			}
+		}
+	}
+
+	return nil
+}

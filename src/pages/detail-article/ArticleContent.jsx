@@ -1,10 +1,30 @@
 export default function ArticleContent({ content }) {
-  const blocks = content.trim().split('\n\n');
+  const normalized = String(content || '')
+    .replace(/\r\n/g, '\n')
+    .trim();
+
+  if (!normalized) {
+    return null;
+  }
+
+  const blocks = normalized
+    .split(/\n{2,}/)
+    .map((block) => block.trim())
+    .filter(Boolean);
 
   return (
     <div className="flex flex-col gap-20">
-      {blocks.map((block, i) => {
-        const trimmed = block.trim();
+      {blocks.map((trimmed, i) => {
+        if (trimmed.startsWith('### ')) {
+          return (
+            <h3
+              key={i}
+              className="text-primary-900 mt-8 text-lg font-bold sm:text-xl"
+            >
+              {trimmed.slice(4)}
+            </h3>
+          );
+        }
 
         if (trimmed.startsWith('## ')) {
           return (
@@ -12,7 +32,7 @@ export default function ArticleContent({ content }) {
               key={i}
               className="text-primary-900 mt-12 text-xl font-bold sm:text-2xl"
             >
-              {trimmed.replace('## ', '')}
+              {trimmed.slice(3)}
             </h2>
           );
         }
@@ -23,7 +43,7 @@ export default function ArticleContent({ content }) {
               key={i}
               className="border-primary-500 bg-primary-50 text-primary-800 rounded-r-lg border-r-4 px-20 py-16 text-sm leading-relaxed italic"
             >
-              {trimmed.replace('> ', '')}
+              {trimmed.replace(/^>\s?/gm, '')}
             </blockquote>
           );
         }
@@ -59,7 +79,7 @@ export default function ArticleContent({ content }) {
         return (
           <p
             key={i}
-            className="text-primary-800/80 text-sm leading-loose sm:text-base"
+            className="text-primary-800/80 text-sm leading-loose whitespace-pre-line sm:text-base"
           >
             {trimmed}
           </p>

@@ -100,7 +100,8 @@ func (ctrl *AdminController) UpdateUser(c *gin.Context) {
 
 	user, err := ctrl.adminService.UpdateUser(c.Request.Context(), userID, req)
 	if err != nil {
-		if errors.Is(err, services.ErrUserNotFound) {
+		switch {
+		case errors.Is(err, services.ErrUserNotFound):
 			httputil.AbortWithProblem(
 				c,
 				http.StatusNotFound,
@@ -108,15 +109,31 @@ func (ctrl *AdminController) UpdateUser(c *gin.Context) {
 				"User Not Found",
 				"کاربر مورد نظر یافت نشد.",
 			)
-			return
+		case errors.Is(err, services.ErrInvalidNationalCode):
+			httputil.AbortWithProblem(
+				c,
+				http.StatusBadRequest,
+				"https://kadcoda.ir/probs/invalid-national-code",
+				"Invalid National Code",
+				"کد ملی باید دقیقاً ۱۰ رقم انگلیسی باشد.",
+			)
+		case errors.Is(err, services.ErrInvalidGender):
+			httputil.AbortWithProblem(
+				c,
+				http.StatusBadRequest,
+				"https://kadcoda.ir/probs/invalid-gender",
+				"Invalid Gender",
+				"مقدار جنسیت باید یکی از male، female یا other باشد.",
+			)
+		default:
+			httputil.AbortWithProblem(
+				c,
+				http.StatusInternalServerError,
+				"https://kadcoda.ir/probs/internal-server-error",
+				"Failed to Update User",
+				"خطا در بروزرسانی اطلاعات کاربر.",
+			)
 		}
-		httputil.AbortWithProblem(
-			c,
-			http.StatusInternalServerError,
-			"https://kadcoda.ir/probs/internal-server-error",
-			"Failed to Update User",
-			"خطا در بروزرسانی اطلاعات کاربر.",
-		)
 		return
 	}
 

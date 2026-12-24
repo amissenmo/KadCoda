@@ -9,7 +9,7 @@ const faToEnDigits = (str) =>
     .replace(/[٠-٩]/g, (d) => '٠١٢٣٤٥٦٧٨٩'.indexOf(d));
 
 const parseNumericPrice = (val) => {
-  if (typeof val === 'number') return val;
+  if (typeof val === 'number') return Number.isFinite(val) ? val : 0;
   if (!val) return 0;
   const cleaned = faToEnDigits(String(val)).replace(/[^\d]/g, '');
   return Number(cleaned) || 0;
@@ -83,8 +83,8 @@ const normalizeCourse = (raw) => {
         )
       : 0;
 
-  const hours = raw.total_hours ?? raw.hours ?? 0;
-  const studentsCount = raw.students_count ?? 210;
+  const hours = Number(raw.total_hours ?? raw.hours ?? 0) || 0;
+  const studentsCount = Number(raw.students_count ?? 0) || 0;
 
   const chaptersSource = Array.isArray(raw.chapters)
     ? raw.chapters
@@ -106,6 +106,7 @@ const normalizeCourse = (raw) => {
       id: ch.id || idx + 1,
       index: indexStr,
       title: ch.title,
+      sort_order: ch.sort_order ?? idx + 1,
       meta,
       lessons: episodes.map((ep, epIdx) => ({
         id: ep.id || epIdx + 1,
@@ -113,17 +114,23 @@ const normalizeCourse = (raw) => {
         duration: ep.duration || '۱۵:۰۰',
         video_url: ep.video_url || '',
         is_free: Boolean(ep.is_free),
+        sort_order: ep.sort_order ?? epIdx + 1,
       })),
     };
   });
 
   const instructorObj = raw.instructor
     ? {
+        id: raw.instructor.id || raw.instructor_id || '',
         initial:
           raw.instructor.initial ||
           (raw.instructor.full_name || raw.instructor.name || 'کد')
             .slice(0, 2)
             .trim(),
+        full_name:
+          raw.instructor.full_name ||
+          raw.instructor.name ||
+          DEFAULT_INSTRUCTOR.name,
         name:
           raw.instructor.full_name ||
           raw.instructor.name ||
@@ -156,18 +163,33 @@ const normalizeCourse = (raw) => {
   const isPurchased = Boolean(
     raw.is_purchased ?? raw.isPurchased ?? licenseKey,
   );
+  const courseType =
+    raw.course_type || (raw.isPresential ? 'offline' : 'online');
+  const status = raw.status || 'published';
 
   return {
     ...raw,
     id: raw.id,
     slug: raw.slug,
     title: raw.title,
+    english_title: raw.english_title || '',
     description: raw.description,
-    course_type: raw.course_type || (raw.isPresential ? 'online' : 'offline'),
+    course_type: courseType,
+    status,
+    instructor_id: raw.instructor_id || raw.instructor?.id || '',
+    category_id: raw.category_id || raw.category?.id || '',
+    category_title: raw.category?.title || raw.category_title || '',
+    instructor_name:
+      raw.instructor?.full_name ||
+      raw.instructor?.name ||
+      raw.instructor_name ||
+      'تیم آموزشی کدکدا',
     image: raw.cover_url || raw.image || '/images/react.png',
-    cover_url: raw.cover_url || raw.image || '/images/react.png',
+    cover_url: raw.cover_url || '',
+    preview_video_url: raw.preview_video_url || '',
     hours,
     total_hours: hours,
+    students_count: studentsCount,
     original_price: originalPriceNum,
     final_price: effectiveFinal,
     price:
@@ -204,7 +226,8 @@ const normalizeCourse = (raw) => {
           {
             id: 'access',
             label: 'روش مشاهده',
-            value: 'اسپات‌پلیر / دانلودی',
+            value:
+              courseType === 'offline' ? 'کلاس حضوری' : 'اسپات‌پلیر / آنلاین',
             indicator: { type: 'icon', name: 'computer' },
           },
           {
@@ -243,9 +266,7 @@ const normalizeCourse = (raw) => {
   };
 };
 
-const getCourses = async (params = {}) => {
-  const response = await apiClient.get('/courses', { params });
-  const payload = response.data;
+const mapPaginatedCourses = (payload) => {
   const rawItems = Array.isArray(payload?.items)
     ? payload.items
     : Array.isArray(payload)
@@ -261,6 +282,31 @@ const getCourses = async (params = {}) => {
   };
 };
 
+const getCategories = async (type) => {
+  const params = type ? { type } : {};
+  const response = await apiClient.get('/categories', { params });
+  const payload = response.data;
+  if (Array.isArray(payload?.items)) return payload.items;
+  if (Array.isArray(payload)) return payload;
+  return [];
+};
+
+const getCourses = async (params = {}) => {
+  const response = await apiClient.get('/courses', { params });
+  return mapPaginatedCourses(response.data);
+};
+
+const getAdminCourses = async (params = {}) => {
+  const response = await apiClient.get('/admin/courses', { params });
+  return mapPaginatedCourses(response.data);
+};
+
+const getAdminCourseById = async (id) => {
+  const response = await apiClient.get(`/admin/courses/${id}`);
+  const rawCourse = response.data?.course || response.data;
+  return normalizeCourse(rawCourse);
+};
+
 const getCourseBySlug = async (slug) => {
   const response = await apiClient.get(`/courses/${slug}`);
   const rawCourse = response.data?.course || response.data;
@@ -272,53 +318,78 @@ const getUserEnrolledCourses = async () => {
   return response.data?.items || [];
 };
 
-const DEFAULT_REFERENCE_UUID = '00000000-0000-0000-0000-000000000001';
-const UUID_PATTERN =
-  /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
-
-const createCourse = async (data) => {
+const buildCoursePayload = (data) => {
   const originalPrice = parseNumericPrice(
     data.original_price ?? data.price ?? 0,
   );
-  const discountPrice = parseNumericPrice(
-    data.final_price ?? data.discount_price ?? 0,
-  );
-  const finalPrice = discountPrice > 0 ? discountPrice : originalPrice;
-  const hoursNum = parseNumericPrice(data.total_hours ?? data.duration ?? 20);
-
-  const instructorId = UUID_PATTERN.test(
-    String(data.instructor_id || data.teacher_id || '').trim(),
-  )
-    ? String(data.instructor_id || data.teacher_id).trim()
-    : DEFAULT_REFERENCE_UUID;
-
-  const categoryId = UUID_PATTERN.test(String(data.category_id || '').trim())
-    ? String(data.category_id).trim()
-    : DEFAULT_REFERENCE_UUID;
+  const rawFinal = data.final_price ?? data.discount_price;
+  const parsedFinal =
+    rawFinal !== undefined &&
+    rawFinal !== null &&
+    String(rawFinal).trim() !== ''
+      ? parseNumericPrice(rawFinal)
+      : originalPrice;
+  const hoursNum = parseNumericPrice(data.total_hours ?? data.duration ?? 0);
 
   const payload = {
-    instructor_id: instructorId,
-    category_id: categoryId,
+    instructor_id: String(data.instructor_id || '').trim(),
+    category_id: String(data.category_id || '').trim(),
     title: data.title?.trim(),
     slug: data.slug?.trim(),
     description: data.description?.trim(),
-    course_type: data.course_type || 'offline',
+    course_type: data.course_type || 'online',
     original_price: originalPrice,
-    final_price: finalPrice,
+    final_price: parsedFinal,
     total_hours: hoursNum,
-    status: data.is_active === false ? 'draft' : data.status || 'published',
+    status: data.status || 'published',
     prerequisites: Array.isArray(data.prerequisites) ? data.prerequisites : [],
     highlights: Array.isArray(data.highlights) ? data.highlights : [],
   };
 
-  if (data.cover_url?.trim()) {
-    payload.cover_url = data.cover_url.trim();
+  if (data.english_title !== undefined) {
+    payload.english_title = String(data.english_title || '').trim();
   }
-  if (data.preview_video_url?.trim()) {
-    payload.preview_video_url = data.preview_video_url.trim();
+  if (data.cover_url !== undefined) {
+    payload.cover_url = String(data.cover_url || '').trim();
+  }
+  if (data.preview_video_url !== undefined) {
+    payload.preview_video_url = String(data.preview_video_url || '').trim();
   }
 
+  return payload;
+};
+
+const createCourse = async (data) => {
+  const payload = buildCoursePayload(data);
+  if (!payload.english_title) delete payload.english_title;
+  if (!payload.cover_url) delete payload.cover_url;
+  if (!payload.preview_video_url) delete payload.preview_video_url;
+
   const response = await apiClient.post('/admin/courses', payload);
+  return response.data;
+};
+
+const updateCourse = async (id, data) => {
+  const payload = buildCoursePayload(data);
+  if (Array.isArray(data.chapters)) {
+    payload.chapters = data.chapters.map((ch, idx) => ({
+      ...(ch.id ? { id: ch.id } : {}),
+      title: String(ch.title || '').trim(),
+      sort_order: Number(ch.sort_order ?? idx + 1),
+      episodes: Array.isArray(ch.episodes)
+        ? ch.episodes.map((ep, epIdx) => ({
+            ...(ep.id ? { id: ep.id } : {}),
+            title: String(ep.title || '').trim(),
+            duration: String(ep.duration || '۱۵ دقیقه').trim(),
+            video_url: String(ep.video_url || '').trim(),
+            is_free: Boolean(ep.is_free),
+            sort_order: Number(ep.sort_order ?? epIdx + 1),
+          }))
+        : [],
+    }));
+  }
+
+  const response = await apiClient.put(`/admin/courses/${id}`, payload);
   return response.data;
 };
 
@@ -335,16 +406,11 @@ const addChapter = async (courseId, data) => {
 };
 
 const addEpisode = async (chapterId, data) => {
-  const videoUrl =
-    data.video_url?.trim() ||
-    (typeof data.video === 'string' && data.video.startsWith('http')
-      ? data.video
-      : 'https://cdn.kadcoda.ir/videos/sample-episode.mp4');
-
   const payload = {
     title: data.title?.trim(),
-    duration: data.duration?.trim() || '۱۵ دقیقه',
-    video_url: videoUrl,
+    duration: String(data.duration || '۱۵ دقیقه').trim(),
+    video_url:
+      data.video_url?.trim() || 'https://cdn.kadcoda.ir/videos/episode.mp4',
     is_free: Boolean(data.is_free),
     sort_order: Number(data.sort_order ?? 1),
   };
@@ -362,9 +428,13 @@ export {
   enToFaDigits,
   faToEnDigits,
   formatToman,
+  getAdminCourseById,
+  getAdminCourses,
+  getCategories,
   getCourseBySlug,
   getCourses,
   getUserEnrolledCourses,
   normalizeCourse,
   parseNumericPrice,
+  updateCourse,
 };

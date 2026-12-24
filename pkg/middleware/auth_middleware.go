@@ -17,11 +17,12 @@ const (
 	ContextUserRoleKey   = "auth_user_role"
 )
 
-// Supported RBAC role constants.
+// Supported RBAC role constants (canonical instructor role is "instructor").
 const (
-	RoleStudent = "student"
-	RoleTeacher = "teacher"
-	RoleAdmin   = "admin"
+	RoleStudent    = "student"
+	RoleInstructor = "instructor"
+	RoleTeacher    = "teacher"
+	RoleAdmin      = "admin"
 )
 
 // RequireAuth extracts the Bearer JWT from the Authorization header, validates it,
@@ -72,15 +73,16 @@ func RequireAuth() gin.HandlerFunc {
 	}
 }
 
-// RequireRole enforces Role-Based Access Control (RBAC) for the given allowed roles (e.g., student, teacher, admin).
+// RequireRole enforces Role-Based Access Control (RBAC) for the given allowed roles (e.g., student, instructor, admin).
 func RequireRole(roles ...string) gin.HandlerFunc {
 	allowed := make(map[string]struct{}, len(roles))
 	for _, r := range roles {
 		normalized := strings.ToLower(strings.TrimSpace(r))
 		allowed[normalized] = struct{}{}
-		// Treat "teacher" and "instructor" as equivalent instructor roles
-		if normalized == RoleTeacher {
-			allowed["instructor"] = struct{}{}
+		// Treat canonical "instructor" and legacy "teacher" as equivalent instructor roles
+		if normalized == RoleInstructor || normalized == RoleTeacher {
+			allowed[RoleInstructor] = struct{}{}
+			allowed[RoleTeacher] = struct{}{}
 		}
 	}
 

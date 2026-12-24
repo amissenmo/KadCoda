@@ -2,11 +2,13 @@ package services
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"strings"
 
 	"github.com/google/uuid"
+	"gorm.io/datatypes"
 	"gorm.io/gorm"
 
 	"kadcoda-backend/internal/models"
@@ -15,9 +17,11 @@ import (
 )
 
 var (
-	ErrUserNotFound          = errors.New("user not found")
-	ErrEmailAlreadyInUse     = errors.New("email address is already in use by another account")
-	ErrInvalidCurrentPass    = errors.New("current password is incorrect")
+	ErrUserNotFound        = errors.New("user not found")
+	ErrEmailAlreadyInUse   = errors.New("email address is already in use by another account")
+	ErrInvalidCurrentPass  = errors.New("current password is incorrect")
+	ErrInvalidNationalCode = errors.New("national_code must be exactly 10 ASCII digits")
+	ErrInvalidGender       = errors.New("gender must be one of: male, female, other")
 )
 
 // UserService encapsulates student dashboard aggregations and user profile operations.
@@ -83,7 +87,7 @@ func (s *UserService) GetStudentDashboardStats(ctx context.Context, userID uuid.
 	return stats, nil
 }
 
-// GetProfile retrieves the authenticated user's profile record.
+// GetProfile retrieves the authenticated user's profile record with normalized notification preferences.
 func (s *UserService) GetProfile(ctx context.Context, userID uuid.UUID) (*models.User, error) {
 	var user models.User
 	if err := s.db.WithContext(ctx).First(&user, "id = ?", userID).Error; err != nil {
@@ -91,6 +95,10 @@ func (s *UserService) GetProfile(ctx context.Context, userID uuid.UUID) (*models
 			return nil, ErrUserNotFound
 		}
 		return nil, fmt.Errorf("failed to load user profile: %w", err)
+	}
+	normalized := NormalizeNotificationPreferences(user.NotificationPreferences)
+	if encoded, err := json.Marshal(normalized); err == nil {
+		user.NotificationPreferences = datatypes.JSON(encoded)
 	}
 	return &user, nil
 }
@@ -127,6 +135,36 @@ func (s *UserService) UpdateProfile(ctx context.Context, userID uuid.UUID, req d
 	if req.FullName != nil {
 		if name := strings.TrimSpace(*req.FullName); name != "" {
 			user.FullName = name
+		}
+	}
+	if req.EnglishName != nil {
+		trimmed := strings.TrimSpace(*req.EnglishName)
+		if trimmed == "" {
+			user.EnglishName = nil
+		} else {
+			user.EnglishName = &trimmed
+		}
+	}
+	if req.NationalCode != nil {
+		trimmed := strings.TrimSpace(*req.NationalCode)
+		if trimmed == "" {
+			user.NationalCode = nil
+		} else {
+			if !dto.IsValidNationalCode(trimmed) {
+				return nil, ErrInvalidNationalCode
+			}
+			user.NationalCode = &trimmed
+		}
+	}
+	if req.Gender != nil {
+		trimmed := strings.ToLower(strings.TrimSpace(*req.Gender))
+		if trimmed == "" {
+			user.Gender = nil
+		} else {
+			if !dto.IsValidGender(trimmed) {
+				return nil, ErrInvalidGender
+			}
+			user.Gender = &trimmed
 		}
 	}
 	if req.Bio != nil {
@@ -167,4 +205,76 @@ func (s *UserService) ChangePassword(ctx context.Context, userID uuid.UUID, req 
 	}
 
 	return nil
+}
+
+// NormalizeNotificationPreferences merges stored JSONB preferences onto canonical defaults.
+func NormalizeNotificationPreferences(raw datatypes.JSON) dto.NotificationPreferencesDTO {
+	prefs := dto.DefaultNotificationPreferences()
+	if len(raw) == 0 {
+		return prefs
+	}
+
+	var stored dto.UpdateNotificationPreferencesRequest
+	if err := json.Unmarshal(raw, &stored); err != nil {
+		return prefs
+	}
+
+	if stored.EmailNotifications != nil {
+		prefs.EmailNotifications = *stored.EmailNotifications
+	}
+	if stored.SmsNotifications != nil {
+		prefs.SmsNotifications = *stored.SmsNotifications
+	}
+	if stored.CourseUpdates != nil {
+		prefs.CourseUpdates = *stored.CourseUpdates
+	}
+	return prefs
+}
+
+// GetNotificationPreferences loads and normalizes the authenticated user's notification toggles.
+func (s *UserService) GetNotificationPreferences(ctx context.Context, userID uuid.UUID) (dto.NotificationPreferencesDTO, error) {
+	var user models.User
+	if err := s.db.WithContext(ctx).Select("id", "notification_preferences").First(&user, "id = ?", userID).Error; err != nil {
+		if errors.Is(err, gorm.ErrRecordNotFound) {
+			return dto.NotificationPreferencesDTO{}, ErrUserNotFound
+		}
+		return dto.NotificationPreferencesDTO{}, fmt.Errorf("failed to load notification preferences: %w", err)
+	}
+	return NormalizeNotificationPreferences(user.NotificationPreferences), nil
+}
+
+// UpdateNotificationPreferences merges explicit boolean toggles onto the user's preferences and persists JSONB.
+func (s *UserService) UpdateNotificationPreferences(ctx context.Context, userID uuid.UUID, req dto.UpdateNotificationPreferencesRequest) (dto.NotificationPreferencesDTO, error) {
+	var user models.User
+	if err := s.db.WithContext(ctx).Select("id", "notification_preferences").First(&user, "id = ?", userID).Error; err != nil {
+		if errors.Is(err, gorm.ErrRecordNotFound) {
+			return dto.NotificationPreferencesDTO{}, ErrUserNotFound
+		}
+		return dto.NotificationPreferencesDTO{}, fmt.Errorf("failed to load user for notification update: %w", err)
+	}
+
+	prefs := NormalizeNotificationPreferences(user.NotificationPreferences)
+	if req.EmailNotifications != nil {
+		prefs.EmailNotifications = *req.EmailNotifications
+	}
+	if req.SmsNotifications != nil {
+		prefs.SmsNotifications = *req.SmsNotifications
+	}
+	if req.CourseUpdates != nil {
+		prefs.CourseUpdates = *req.CourseUpdates
+	}
+
+	encoded, err := json.Marshal(prefs)
+	if err != nil {
+		return dto.NotificationPreferencesDTO{}, fmt.Errorf("failed to serialize notification preferences: %w", err)
+	}
+
+	if err := s.db.WithContext(ctx).
+		Model(&models.User{}).
+		Where("id = ?", userID).
+		Update("notification_preferences", datatypes.JSON(encoded)).Error; err != nil {
+		return dto.NotificationPreferencesDTO{}, fmt.Errorf("failed to persist notification preferences: %w", err)
+	}
+
+	return prefs, nil
 }

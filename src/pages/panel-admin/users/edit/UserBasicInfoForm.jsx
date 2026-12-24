@@ -7,7 +7,12 @@ import SectionHeader from '../../../../components/ui/SectionHeader';
 const inputClass =
   'w-full rounded-xl bg-[#E4E9F2] px-12 py-10 text-[11px] text-[#1C2B4A] placeholder-[#8A96B0] shadow-[inset_-2px_-2px_4px_0px_#FFFFFFCC,_inset_2px_2px_5px_0px_#A3B1C666] outline-none transition';
 
-export default function UserBasicInfoForm({ form, setForm, roleOptions }) {
+export default function UserBasicInfoForm({
+  form,
+  setForm,
+  roleOptions,
+  errors = {},
+}) {
   return (
     <motion.div
       initial={{ opacity: 0, x: -40 }}
@@ -17,7 +22,7 @@ export default function UserBasicInfoForm({ form, setForm, roleOptions }) {
     >
       <SectionHeader title="اطلاعات پایه" />
       <div className="grid grid-cols-1 gap-20 md:grid-cols-2">
-        <Field label="نام و نام خانوادگی" required>
+        <Field label="نام و نام خانوادگی" required error={errors.name?.message}>
           <input
             type="text"
             value={form.name}
@@ -28,7 +33,7 @@ export default function UserBasicInfoForm({ form, setForm, roleOptions }) {
             className={inputClass}
           />
         </Field>
-        <Field label="ایمیل" required>
+        <Field label="ایمیل" error={errors.email?.message}>
           <input
             type="email"
             dir="ltr"
@@ -41,8 +46,59 @@ export default function UserBasicInfoForm({ form, setForm, roleOptions }) {
           />
         </Field>
       </div>
+      <div className="mt-20 grid grid-cols-1 gap-20 md:grid-cols-3">
+        <Field
+          label="نام انگلیسی (برای گواهی‌نامه)"
+          hint="اختیاری"
+          error={errors.english_name?.message}
+        >
+          <input
+            type="text"
+            dir="ltr"
+            maxLength={120}
+            value={form.english_name}
+            onChange={(e) =>
+              setForm((prev) => ({ ...prev, english_name: e.target.value }))
+            }
+            placeholder="e.g. Ali Mohammadi"
+            className={inputClass}
+          />
+        </Field>
+        <Field
+          label="کد ملی (۱۰ رقم)"
+          hint="اختیاری"
+          error={errors.national_code?.message}
+        >
+          <input
+            type="text"
+            dir="ltr"
+            inputMode="numeric"
+            maxLength={10}
+            value={form.national_code}
+            onChange={(e) =>
+              setForm((prev) => ({ ...prev, national_code: e.target.value }))
+            }
+            placeholder="0012345678"
+            className={inputClass}
+          />
+        </Field>
+        <Field label="جنسیت" hint="اختیاری" error={errors.gender?.message}>
+          <select
+            value={form.gender}
+            onChange={(e) =>
+              setForm((prev) => ({ ...prev, gender: e.target.value }))
+            }
+            className={inputClass}
+          >
+            <option value="">انتخاب نشده</option>
+            <option value="male">آقا</option>
+            <option value="female">خانم</option>
+            <option value="other">سایر</option>
+          </select>
+        </Field>
+      </div>
       <div className="mt-20 grid grid-cols-1 gap-20 md:grid-cols-2">
-        <Field label="شماره موبایل" required>
+        <Field label="شماره موبایل" required error={errors.mobile?.message}>
           <input
             type="tel"
             dir="ltr"

@@ -8,8 +8,6 @@ export default function ChapterList({
   onToggleChapter,
   episodeForm,
   setEpisodeForm,
-  episodeVideoName,
-  setEpisodeVideoName,
   onAddEpisode,
 }) {
   if (chapters.length === 0) {
@@ -57,8 +55,6 @@ export default function ChapterList({
           onToggle={() => onToggleChapter(chapter.id)}
           episodeForm={episodeForm}
           setEpisodeForm={setEpisodeForm}
-          episodeVideoName={episodeVideoName}
-          setEpisodeVideoName={setEpisodeVideoName}
           onAddEpisode={() => onAddEpisode(chapter.id)}
         />
       ))}

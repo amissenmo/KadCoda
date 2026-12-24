@@ -12,10 +12,10 @@ concurrency:
 
 jobs:
   # ============================================================================
-  # Job 1: Automated Testing & Build Verification (Go Backend + React Frontend)
+  # Job 1: Automated Testing & Build Verification (Flat Repo: Go + React)
   # ============================================================================
   test:
-    name: Run Unit Tests & Build Checks
+    name: Run Unit Tests, Lint & Build Checks
     runs-on: ubuntu-latest
 
     steps:
@@ -32,7 +32,6 @@ jobs:
         uses: actions/setup-node@v4
         with:
           node-version: '22'
-          cache: 'npm'
 
       - name: Download Go Dependencies
         run: go mod download
@@ -40,10 +39,24 @@ jobs:
       - name: Run Backend Unit Tests
         run: go test ./... -v -race
 
-      - name: Install Frontend Dependencies & Verify Build
+      - name: Install Frontend Dependencies
         run: |
-          npm install
-          npm run build
+          if [ -f package-lock.json ]; then
+            npm ci
+          else
+            npm install
+          fi
+
+      - name: Lint Frontend
+        run: npm run lint
+
+      - name: Build Frontend Production Bundle
+        env:
+          VITE_API_URL: /api/v1
+        run: npm run build
+
+      - name: Validate Docker Compose Configuration
+        run: docker compose config -q
 
   # ============================================================================
   # Job 2: Zero-Downtime Production Deployment via SSH

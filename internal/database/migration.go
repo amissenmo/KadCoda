@@ -33,6 +33,8 @@ func AutoMigrate(db *gorm.DB) error {
 		&models.TicketMessage{},
 		&models.Article{},
 		&models.Certificate{},
+		&models.ContactMessage{},
+		&models.CollabRequest{},
 	)
 	if err != nil {
 		return fmt.Errorf("gorm automigrate failed: %w", err)

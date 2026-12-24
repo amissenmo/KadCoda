@@ -6,6 +6,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"io"
+	"log"
 	"net/http"
 	"strings"
 	"time"
@@ -33,6 +34,18 @@ const (
 // Provider defines the contract for dispatching OTP verification messages via SMS.
 type Provider interface {
 	SendOTP(ctx context.Context, mobile, code string, templateType string) error
+}
+
+type noopSmsProvider struct{}
+
+// NewNoopProvider returns a safe non-production SMS provider that skips external HTTP calls.
+func NewNoopProvider() Provider {
+	return &noopSmsProvider{}
+}
+
+func (p *noopSmsProvider) SendOTP(_ context.Context, mobile, _ string, templateType string) error {
+	log.Printf("[SMS NOOP] SMS_IR_API_KEY is not configured; skipped external SMS dispatch (mobile=%s, template=%s)", strings.TrimSpace(mobile), strings.TrimSpace(templateType))
+	return nil
 }
 
 type smsIrParameter struct {

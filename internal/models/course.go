@@ -37,6 +37,7 @@ type Course struct {
 	InstructorID    uuid.UUID      `gorm:"column:instructor_id;type:uuid;not null;index:idx_courses_instructor_id" json:"instructor_id"`
 	CategoryID      uuid.UUID      `gorm:"column:category_id;type:uuid;not null;index:idx_courses_category_id" json:"category_id"`
 	Title           string         `gorm:"column:title;type:varchar(255);not null" json:"title"`
+	EnglishTitle    *string        `gorm:"column:english_title;type:varchar(255)" json:"english_title,omitempty"`
 	Slug            string         `gorm:"column:slug;type:varchar(255);uniqueIndex:idx_courses_slug;not null" json:"slug"`
 	Description     string         `gorm:"column:description;type:text;not null" json:"description"`
 	CourseType      string         `gorm:"column:course_type;type:varchar(30);default:'offline';not null;index:idx_courses_type" json:"course_type"`
@@ -113,9 +114,10 @@ type Enrollment struct {
 	CourseID        uuid.UUID `gorm:"column:course_id;type:uuid;not null;uniqueIndex:idx_enrollments_user_course;index:idx_enrollments_course_id" json:"course_id"`
 	LicenseKey      string    `gorm:"column:license_key;type:text" json:"license_key,omitempty"`
 	SpotplayerID    string    `gorm:"column:spotplayer_id;type:varchar(150)" json:"spotplayer_id,omitempty"`
-	ProgressPercent int       `gorm:"column:progress_percent;type:integer;default:0;not null" json:"progress_percent"`
-	IsCompleted     bool      `gorm:"column:is_completed;type:boolean;default:false;not null" json:"is_completed"`
-	EnrolledAt      time.Time `gorm:"column:enrolled_at;type:timestamptz;autoCreateTime;not null" json:"enrolled_at"`
+	ProgressPercent int        `gorm:"column:progress_percent;type:integer;default:0;not null" json:"progress_percent"`
+	IsCompleted     bool       `gorm:"column:is_completed;type:boolean;default:false;not null" json:"is_completed"`
+	CompletedAt     *time.Time `gorm:"column:completed_at;type:timestamptz" json:"completed_at,omitempty"`
+	EnrolledAt      time.Time  `gorm:"column:enrolled_at;type:timestamptz;autoCreateTime;not null" json:"enrolled_at"`
 
 	// Associations
 	User   *User   `gorm:"foreignKey:UserID;references:ID;constraint:OnUpdate:CASCADE,OnDelete:CASCADE;" json:"user,omitempty"`

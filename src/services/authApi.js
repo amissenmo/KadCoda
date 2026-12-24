@@ -1,7 +1,10 @@
 import apiClient from './apiClient';
 
-const sendOtp = async (mobile) => {
-  const response = await apiClient.post('/auth/otp/send', { mobile });
+const sendOtp = async (mobile, templateType) => {
+  const payload = templateType
+    ? { mobile, template_type: templateType }
+    : { mobile };
+  const response = await apiClient.post('/auth/otp/send', payload);
   return response.data;
 };
 
@@ -25,4 +28,13 @@ const login = async (mobile, password) => {
   return response.data;
 };
 
-export { login, register, sendOtp, verifyOtp };
+const resetPassword = async ({ mobile, verified_proof, new_password }) => {
+  const response = await apiClient.post('/auth/password/reset', {
+    mobile,
+    verified_proof,
+    new_password,
+  });
+  return response.data;
+};
+
+export { login, register, resetPassword, sendOtp, verifyOtp };

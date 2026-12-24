@@ -33,7 +33,7 @@ func (ctrl *ArticleController) ListArticles(c *gin.Context) {
 			http.StatusBadRequest,
 			"https://kadcoda.ir/probs/invalid-query-params",
 			"Invalid Query Parameters",
-			"Supported query parameters: category, search, sort (newest|oldest|popular), page, limit.",
+			"Supported query parameters: category, search, sort (newest|oldest|popular|reading), page, limit.",
 		)
 		return
 	}
@@ -65,7 +65,7 @@ func (ctrl *ArticleController) GetArticleBySlug(c *gin.Context) {
 				http.StatusNotFound,
 				"https://kadcoda.ir/probs/article-not-found",
 				"Article Not Found",
-				"No article matching the requested slug was found.",
+				"No published article matching the requested slug was found.",
 			)
 			return
 		}
@@ -76,6 +76,77 @@ func (ctrl *ArticleController) GetArticleBySlug(c *gin.Context) {
 			"https://kadcoda.ir/probs/internal-server-error",
 			"Failed to Load Article",
 			"An error occurred while retrieving the article.",
+		)
+		return
+	}
+
+	c.JSON(http.StatusOK, gin.H{
+		"article": article,
+	})
+}
+
+// ListAdminArticles handles GET /api/v1/admin/articles (uncached, includes draft/archived articles).
+func (ctrl *ArticleController) ListAdminArticles(c *gin.Context) {
+	var filter dto.AdminArticleListFilter
+	if err := c.ShouldBindQuery(&filter); err != nil {
+		httputil.AbortWithProblem(
+			c,
+			http.StatusBadRequest,
+			"https://kadcoda.ir/probs/invalid-query-params",
+			"Invalid Query Parameters",
+			"Supported query parameters: category, status (draft|published|archived), search, sort (newest|oldest|popular|reading), page, limit.",
+		)
+		return
+	}
+
+	result, err := ctrl.articleService.ListAdminArticles(c.Request.Context(), filter)
+	if err != nil {
+		httputil.AbortWithProblem(
+			c,
+			http.StatusInternalServerError,
+			"https://kadcoda.ir/probs/internal-server-error",
+			"Failed to Fetch Admin Articles",
+			"An unexpected error occurred while retrieving articles for administration.",
+		)
+		return
+	}
+
+	c.JSON(http.StatusOK, result)
+}
+
+// GetAdminArticleByID handles GET /api/v1/admin/articles/:id (uncached, includes drafts).
+func (ctrl *ArticleController) GetAdminArticleByID(c *gin.Context) {
+	articleID, err := uuid.Parse(c.Param("id"))
+	if err != nil {
+		httputil.AbortWithProblem(
+			c,
+			http.StatusBadRequest,
+			"https://kadcoda.ir/probs/invalid-uuid",
+			"Invalid Article ID",
+			"The article ID parameter must be a valid UUID.",
+		)
+		return
+	}
+
+	article, err := ctrl.articleService.GetAdminArticleByID(c.Request.Context(), articleID)
+	if err != nil {
+		if errors.Is(err, services.ErrArticleNotFound) {
+			httputil.AbortWithProblem(
+				c,
+				http.StatusNotFound,
+				"https://kadcoda.ir/probs/article-not-found",
+				"Article Not Found",
+				"مقاله مورد نظر یافت نشد.",
+			)
+			return
+		}
+
+		httputil.AbortWithProblem(
+			c,
+			http.StatusInternalServerError,
+			"https://kadcoda.ir/probs/internal-server-error",
+			"Failed to Load Article",
+			"خطا در دریافت اطلاعات مقاله.",
 		)
 		return
 	}
@@ -108,7 +179,7 @@ func (ctrl *ArticleController) CreateArticle(c *gin.Context) {
 				http.StatusConflict,
 				"https://kadcoda.ir/probs/article-slug-conflict",
 				"Duplicate Article Slug",
-				"An article with the specified slug already exists.",
+				"مقاله دیگری با این اسلاگ ثبت شده است.",
 			)
 		case errors.Is(err, services.ErrInvalidReferenceData):
 			httputil.AbortWithProblem(
@@ -116,7 +187,15 @@ func (ctrl *ArticleController) CreateArticle(c *gin.Context) {
 				http.StatusBadRequest,
 				"https://kadcoda.ir/probs/invalid-reference",
 				"Invalid Author or Category",
-				"The specified author_id or category_id does not exist.",
+				"دسته‌بندی یا نویسنده انتخاب‌شده معتبر نیست.",
+			)
+		case errors.Is(err, services.ErrInvalidMediaURL):
+			httputil.AbortWithProblem(
+				c,
+				http.StatusBadRequest,
+				"https://kadcoda.ir/probs/invalid-media-url",
+				"Invalid Media URL",
+				"آدرس تصویر کاور معتبر نیست.",
 			)
 		default:
 			httputil.AbortWithProblem(
@@ -124,14 +203,14 @@ func (ctrl *ArticleController) CreateArticle(c *gin.Context) {
 				http.StatusInternalServerError,
 				"https://kadcoda.ir/probs/internal-server-error",
 				"Article Creation Failed",
-				"Could not create the article record.",
+				"خطا در ثبت مقاله جدید.",
 			)
 		}
 		return
 	}
 
 	c.JSON(http.StatusCreated, gin.H{
-		"message": "مقاله جدید با موفقیت منتشر شد",
+		"message": "مقاله جدید با موفقیت ثبت شد",
 		"article": article,
 	})
 }
@@ -157,7 +236,7 @@ func (ctrl *ArticleController) UpdateArticle(c *gin.Context) {
 			http.StatusBadRequest,
 			"https://kadcoda.ir/probs/invalid-request",
 			"Invalid Article Update Payload",
-			"One or more article fields failed validation.",
+			"لطفاً فیلدهای مقاله را به شکل صحیح وارد کنید.",
 		)
 		return
 	}
@@ -171,7 +250,7 @@ func (ctrl *ArticleController) UpdateArticle(c *gin.Context) {
 				http.StatusNotFound,
 				"https://kadcoda.ir/probs/article-not-found",
 				"Article Not Found",
-				"The target article does not exist.",
+				"مقاله مورد نظر یافت نشد.",
 			)
 		case errors.Is(err, services.ErrArticleSlugConflict):
 			httputil.AbortWithProblem(
@@ -179,7 +258,23 @@ func (ctrl *ArticleController) UpdateArticle(c *gin.Context) {
 				http.StatusConflict,
 				"https://kadcoda.ir/probs/article-slug-conflict",
 				"Duplicate Article Slug",
-				"Another article is already using this slug.",
+				"مقاله دیگری با این اسلاگ ثبت شده است.",
+			)
+		case errors.Is(err, services.ErrInvalidReferenceData):
+			httputil.AbortWithProblem(
+				c,
+				http.StatusBadRequest,
+				"https://kadcoda.ir/probs/invalid-reference",
+				"Invalid Author or Category",
+				"دسته‌بندی یا نویسنده انتخاب‌شده معتبر نیست.",
+			)
+		case errors.Is(err, services.ErrInvalidMediaURL):
+			httputil.AbortWithProblem(
+				c,
+				http.StatusBadRequest,
+				"https://kadcoda.ir/probs/invalid-media-url",
+				"Invalid Media URL",
+				"آدرس تصویر کاور معتبر نیست.",
 			)
 		default:
 			httputil.AbortWithProblem(
@@ -187,7 +282,7 @@ func (ctrl *ArticleController) UpdateArticle(c *gin.Context) {
 				http.StatusInternalServerError,
 				"https://kadcoda.ir/probs/internal-server-error",
 				"Article Update Failed",
-				"An unexpected error occurred while updating the article.",
+				"خطا در بروزرسانی اطلاعات مقاله.",
 			)
 		}
 		return
@@ -196,5 +291,46 @@ func (ctrl *ArticleController) UpdateArticle(c *gin.Context) {
 	c.JSON(http.StatusOK, gin.H{
 		"message": "مقاله با موفقیت بروزرسانی شد",
 		"article": article,
+	})
+}
+
+// DeleteArticle handles DELETE /api/v1/admin/articles/:id
+func (ctrl *ArticleController) DeleteArticle(c *gin.Context) {
+	articleID, err := uuid.Parse(c.Param("id"))
+	if err != nil {
+		httputil.AbortWithProblem(
+			c,
+			http.StatusBadRequest,
+			"https://kadcoda.ir/probs/invalid-uuid",
+			"Invalid Article ID",
+			"The article ID parameter must be a valid UUID.",
+		)
+		return
+	}
+
+	if err := ctrl.articleService.DeleteArticle(c.Request.Context(), articleID); err != nil {
+		if errors.Is(err, services.ErrArticleNotFound) {
+			httputil.AbortWithProblem(
+				c,
+				http.StatusNotFound,
+				"https://kadcoda.ir/probs/article-not-found",
+				"Article Not Found",
+				"مقاله مورد نظر یافت نشد.",
+			)
+			return
+		}
+
+		httputil.AbortWithProblem(
+			c,
+			http.StatusInternalServerError,
+			"https://kadcoda.ir/probs/internal-server-error",
+			"Article Deletion Failed",
+			"خطا در حذف مقاله.",
+		)
+		return
+	}
+
+	c.JSON(http.StatusOK, gin.H{
+		"message": "مقاله با موفقیت حذف شد",
 	})
 }

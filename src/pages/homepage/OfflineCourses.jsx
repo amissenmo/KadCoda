@@ -9,8 +9,8 @@ import CourseCard from './CourseCard';
 
 export default function OfflineCourses() {
   const { data, isLoading, isError } = useQuery({
-    queryKey: ['courses', { type: 'online', sort: 'newest', limit: 4 }],
-    queryFn: () => getCourses({ type: 'online', sort: 'newest', limit: 4 }),
+    queryKey: ['courses', { type: 'offline', sort: 'newest', limit: 4 }],
+    queryFn: () => getCourses({ type: 'offline', sort: 'newest', limit: 4 }),
   });
 
   const courses = data?.items || [];
@@ -71,7 +71,7 @@ export default function OfflineCourses() {
 
         <div className="mt-32 flex w-full items-center justify-center">
           <Link
-            to="/archive-online"
+            to="/archive-offline"
             className="shadow-primary-900/30 hover:bg-primary-900 hover:text-primary-50 cursor-pointer rounded-md px-10 py-12 text-sm text-gray-700 shadow-xs transition duration-300"
           >
             مشاهده همه دوره ها

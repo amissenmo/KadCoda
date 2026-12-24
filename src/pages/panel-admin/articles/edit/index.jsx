@@ -1,102 +1,80 @@
-import { useState } from 'react';
+import { useMemo, useState } from 'react';
 
 import { zodResolver } from '@hookform/resolvers/zod';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { motion } from 'framer-motion';
 import { useForm, useWatch } from 'react-hook-form';
-import { Link, useNavigate, useSearchParams } from 'react-router';
+import { Link, useNavigate, useParams, useSearchParams } from 'react-router';
 import { toast } from 'sonner';
 
 import Field from '../../../../components/ui/Field';
-import FileInput from '../../../../components/ui/FileInput';
 import FilterSelect from '../../../../components/ui/FilterSelect';
 import SectionHeader from '../../../../components/ui/SectionHeader';
 import Spinner from '../../../../components/ui/Spinner';
-import ToggleSwitch from '../../../../components/ui/ToggleSwitch';
+import { useAuth } from '../../../../contexts/AuthContext';
+import { getInstructors } from '../../../../services/adminApi';
 import {
-  getArticleBySlug,
-  getArticles,
+  getAdminArticleById,
+  getAdminArticles,
+  isValidUUID,
   updateArticle,
 } from '../../../../services/articleApi';
+import { getCategories } from '../../../../services/courseApi';
 import { adminArticleSchema } from '../../../../validation/admin.schema';
 
 const statusOptions = [
-  { value: 'draft', label: 'پیش‌نویس' },
   { value: 'published', label: 'منتشر شده' },
+  { value: 'draft', label: 'پیش‌نویس' },
   { value: 'archived', label: 'آرشیو شده' },
-];
-
-const categoryOptions = [
-  { value: '', label: 'انتخاب دسته‌بندی' },
-  { value: 'python', label: 'پایتون' },
-  { value: 'frontend', label: 'فرانت‌اند' },
-  { value: 'backend', label: 'بک‌اند' },
-  { value: 'design', label: 'طراحی' },
-  { value: 'data', label: 'علم داده' },
 ];
 
 const inputClass =
   'w-full rounded-xl bg-[#E4E9F2] px-12 py-10 text-[11px] text-[#1C2B4A] placeholder-[#8A96B0] shadow-[inset_-2px_-2px_4px_0px_#FFFFFFCC,_inset_2px_2px_5px_0px_#A3B1C666] outline-none transition';
 
-function PanelAdminArticleEdit() {
-  const [searchParams] = useSearchParams();
-  const slugParam = searchParams.get('slug');
+const slugify = (text) =>
+  String(text || '')
+    .trim()
+    .toLowerCase()
+    .replace(/\s+/g, '-')
+    .replace(/[^\w\u0600-\u06FF-]/g, '');
+
+function ArticleEditForm({ articleObj, categoryOptions, authorOptions }) {
   const navigate = useNavigate();
   const queryClient = useQueryClient();
+  const [slugTouched, setSlugTouched] = useState(true);
 
-  const { data: articlesList, isLoading: listLoading } = useQuery({
-    queryKey: ['articles'],
-    queryFn: () => getArticles({ limit: 50 }),
-    enabled: !slugParam,
-  });
-
-  const fallbackSlug =
-    slugParam ||
-    (Array.isArray(articlesList?.data) && articlesList.data[0]?.slug) ||
-    (Array.isArray(articlesList) && articlesList[0]?.slug) ||
-    '';
-
-  const { data: articleDetail, isLoading: detailLoading } = useQuery({
-    queryKey: ['article', fallbackSlug],
-    queryFn: () => getArticleBySlug(fallbackSlug),
-    enabled: Boolean(fallbackSlug),
-  });
-
-  const articleObj = articleDetail?.data || articleDetail || {};
   const tagsArray = Array.isArray(articleObj.tags) ? articleObj.tags : [];
 
-  const { register, handleSubmit, control, setValue } = useForm({
+  const {
+    register,
+    handleSubmit,
+    control,
+    setValue,
+    formState: { errors },
+  } = useForm({
     resolver: zodResolver(adminArticleSchema),
-    values: {
-      title: articleObj.title || 'مقاله تخصصی کدکدا',
-      slug: articleObj.slug || fallbackSlug || 'article-slug',
-      excerpt: articleObj.excerpt || 'خلاصه مقاله آموزشی برنامه‌نویسی.',
-      content:
-        articleObj.content_markdown ||
-        articleObj.content ||
-        'متن مقاله آموزشی...',
-      category_id: tagsArray[0] || 'frontend',
-      status: 'published',
+    defaultValues: {
+      title: articleObj.title || '',
+      slug: articleObj.slug || '',
+      excerpt: articleObj.excerpt || '',
+      content_markdown: articleObj.content_markdown || articleObj.content || '',
+      category_id: articleObj.category_id || '',
+      author_id: articleObj.author_id || '',
+      cover_url: articleObj.cover_url || '',
+      read_time_minutes: String(articleObj.read_time_minutes || 5),
+      status: articleObj.rawStatus || 'published',
       tags: tagsArray.join(', '),
-      is_published: true,
     },
   });
 
   const watched = useWatch({ control });
-  const [slugTouched, setSlugTouched] = useState(true);
-  const [coverName, setCoverName] = useState('article-cover.jpg');
 
   const canSubmit =
     (watched.title || '').trim() !== '' &&
     (watched.slug || '').trim() !== '' &&
-    (watched.content || '').trim() !== '';
-
-  const slugify = (text) =>
-    text
-      .trim()
-      .toLowerCase()
-      .replace(/\s+/g, '-')
-      .replace(/[^\w\u0600-\u06FF-]/g, '');
+    (watched.content_markdown || '').trim() !== '' &&
+    Boolean(watched.category_id) &&
+    Boolean(watched.author_id);
 
   const handleTitleChange = (e) => {
     const title = e.target.value;
@@ -107,21 +85,27 @@ function PanelAdminArticleEdit() {
   };
 
   const updateMutation = useMutation({
-    mutationFn: (data) => {
-      const parsedTags = (data.tags || '')
-        .split(',')
-        .map((t) => t.trim())
-        .filter(Boolean);
-      return updateArticle(articleObj.id || fallbackSlug, {
+    mutationFn: (data) =>
+      updateArticle(articleObj.id, {
+        author_id: data.author_id,
+        category_id: data.category_id,
         title: data.title,
         slug: data.slug,
-        content_markdown: data.content,
-        tags: parsedTags,
-      });
-    },
+        excerpt: data.excerpt,
+        content_markdown: data.content_markdown,
+        cover_url: data.cover_url,
+        read_time_minutes: Number(data.read_time_minutes) || 5,
+        status: data.status,
+        tags: data.tags,
+      }),
     onSuccess: () => {
       toast.success('تغییرات مقاله با موفقیت ذخیره شد.');
+      queryClient.invalidateQueries({ queryKey: ['admin-articles'] });
+      queryClient.invalidateQueries({
+        queryKey: ['admin-article', articleObj.id],
+      });
       queryClient.invalidateQueries({ queryKey: ['articles'] });
+      queryClient.invalidateQueries({ queryKey: ['article'] });
       navigate('/panel-admin/articles');
     },
     onError: (err) => {
@@ -132,10 +116,6 @@ function PanelAdminArticleEdit() {
   const onSubmit = (data) => {
     updateMutation.mutate(data);
   };
-
-  if (listLoading || detailLoading) {
-    return <Spinner />;
-  }
 
   return (
     <form onSubmit={handleSubmit(onSubmit)}>
@@ -151,8 +131,8 @@ function PanelAdminArticleEdit() {
           </h1>
           <p className="pt-8 text-[12px] text-[#8A96B0]">
             شناسه مقاله:{' '}
-            <span className="text-primary-600 font-black">
-              #{articleObj.id || '—'}
+            <span dir="ltr" className="text-primary-600 inline-block font-mono">
+              {articleObj.id}
             </span>
           </p>
         </div>
@@ -170,7 +150,7 @@ function PanelAdminArticleEdit() {
       >
         <SectionHeader title="اطلاعات پایه" />
         <div className="grid grid-cols-1 gap-20 md:grid-cols-2">
-          <Field label="عنوان مقاله" required>
+          <Field label="عنوان مقاله" required error={errors.title?.message}>
             <input
               type="text"
               value={watched.title || ''}
@@ -183,6 +163,7 @@ function PanelAdminArticleEdit() {
             label="اسلاگ (Slug)"
             required
             hint="در URL مقاله استفاده می‌شود"
+            error={errors.slug?.message}
           >
             <input
               type="text"
@@ -201,6 +182,7 @@ function PanelAdminArticleEdit() {
           label="خلاصه مقاله"
           className="mt-20"
           hint="حداکثر ۲ خط، در کارت مقاله نمایش داده می‌شود"
+          error={errors.excerpt?.message}
         >
           <textarea
             rows={3}
@@ -221,11 +203,12 @@ function PanelAdminArticleEdit() {
         <Field
           label="متن مقاله"
           required
-          hint="متن اصلی مقاله را وارد کنید (Markdown یا HTML پشتیبانی می‌شود)"
+          hint="متن اصلی مقاله را به صورت Markdown یا متن ساده وارد کنید"
+          error={errors.content_markdown?.message}
         >
           <textarea
             rows={14}
-            {...register('content')}
+            {...register('content_markdown')}
             placeholder="متن کامل مقاله را اینجا بنویسید..."
             className={`${inputClass} resize-y`}
           />
@@ -240,41 +223,51 @@ function PanelAdminArticleEdit() {
       >
         <SectionHeader title="تنظیمات و رسانه" />
         <div className="grid grid-cols-1 gap-20 md:grid-cols-2">
-          <Field
-            label="تصویر کاور"
-            hint={
-              coverName
-                ? 'برای تغییر، فایل جدید انتخاب کنید'
-                : 'JPG یا PNG، حداکثر ۲ مگابایت'
-            }
-          >
-            <FileInput
-              fileName={coverName}
-              accept="image/*"
-              onChange={(e) => {
-                const f = e.target.files?.[0];
-                if (f) setCoverName(f.name);
-              }}
-            />
-          </Field>
-          <Field label="دسته‌بندی">
+          <Field label="دسته‌بندی" required error={errors.category_id?.message}>
             <FilterSelect
               options={categoryOptions}
-              value={watched.category_id || 'frontend'}
-              onChange={(v) => setValue('category_id', v)}
+              value={watched.category_id || ''}
+              onChange={(v) =>
+                setValue('category_id', v, { shouldValidate: true })
+              }
+            />
+          </Field>
+          <Field label="نویسنده" required error={errors.author_id?.message}>
+            <FilterSelect
+              options={authorOptions}
+              value={watched.author_id || ''}
+              onChange={(v) =>
+                setValue('author_id', v, { shouldValidate: true })
+              }
             />
           </Field>
         </div>
 
-        <div className="mt-20 grid grid-cols-1 gap-20 md:grid-cols-2">
-          <Field label="وضعیت انتشار">
+        <div className="mt-20 grid grid-cols-1 gap-20 md:grid-cols-3">
+          <Field label="وضعیت انتشار" error={errors.status?.message}>
             <FilterSelect
               options={statusOptions}
               value={watched.status || 'published'}
-              onChange={(v) => setValue('status', v)}
+              onChange={(v) => setValue('status', v, { shouldValidate: true })}
             />
           </Field>
-          <Field label="برچسب‌ها" hint="با کاما جدا کنید">
+          <Field
+            label="زمان مطالعه (دقیقه)"
+            error={errors.read_time_minutes?.message}
+          >
+            <input
+              type="number"
+              min="1"
+              {...register('read_time_minutes')}
+              placeholder="5"
+              className={inputClass}
+            />
+          </Field>
+          <Field
+            label="برچسب‌ها"
+            hint="با کاما جدا کنید"
+            error={errors.tags?.message}
+          >
             <input
               type="text"
               {...register('tags')}
@@ -284,14 +277,20 @@ function PanelAdminArticleEdit() {
           </Field>
         </div>
 
-        <div className="mt-20">
-          <ToggleSwitch
-            checked={Boolean(watched.is_published)}
-            onChange={(v) => setValue('is_published', v)}
-            label="مقاله منتشر شود"
-            description="در صورت خاموش بودن به‌عنوان پیش‌نویس ذخیره می‌شود"
+        <Field
+          label="آدرس تصویر کاور (اختیاری)"
+          className="mt-20"
+          hint="لینک https:// یا مسیر داخلی مثل /images/blog1.jpg"
+          error={errors.cover_url?.message}
+        >
+          <input
+            type="text"
+            dir="ltr"
+            {...register('cover_url')}
+            placeholder="https://cdn.kadcoda.ir/articles/cover.jpg"
+            className={inputClass}
           />
-        </div>
+        </Field>
       </motion.div>
 
       <div className="mt-20 flex flex-col-reverse gap-12 sm:flex-row sm:justify-end">
@@ -310,6 +309,151 @@ function PanelAdminArticleEdit() {
         </button>
       </div>
     </form>
+  );
+}
+
+function PanelAdminArticleEdit() {
+  const { articleId: routeArticleId } = useParams();
+  const [searchParams] = useSearchParams();
+  const { user } = useAuth();
+
+  const queryId = searchParams.get('id');
+  const querySlug = searchParams.get('slug');
+  const directId = isValidUUID(routeArticleId)
+    ? routeArticleId
+    : isValidUUID(queryId)
+      ? queryId
+      : isValidUUID(querySlug)
+        ? querySlug
+        : '';
+
+  const { data: adminListData, isLoading: listLoading } = useQuery({
+    queryKey: ['admin-articles', { limit: 100 }],
+    queryFn: () => getAdminArticles({ limit: 100 }),
+    enabled: !directId,
+  });
+
+  const resolvedId = useMemo(() => {
+    if (directId) return directId;
+    const list = Array.isArray(adminListData?.items) ? adminListData.items : [];
+    if (querySlug) {
+      const matched = list.find((item) => item.slug === querySlug);
+      if (matched?.id) return matched.id;
+    }
+    return list[0]?.id || '';
+  }, [directId, adminListData, querySlug]);
+
+  const {
+    data: articleObj,
+    isLoading: detailLoading,
+    isError: detailError,
+  } = useQuery({
+    queryKey: ['admin-article', resolvedId],
+    queryFn: () => getAdminArticleById(resolvedId),
+    enabled: Boolean(resolvedId),
+  });
+
+  const { data: categories = [], isLoading: categoriesLoading } = useQuery({
+    queryKey: ['categories', 'article'],
+    queryFn: () => getCategories('article'),
+  });
+
+  const { data: instructors = [], isLoading: instructorsLoading } = useQuery({
+    queryKey: ['admin-instructors'],
+    queryFn: getInstructors,
+  });
+
+  const categoryOptions = useMemo(() => {
+    const map = new Map();
+    categories.forEach((cat) => {
+      if (cat?.id) {
+        map.set(cat.id, {
+          value: cat.id,
+          label: cat.title || cat.name || cat.slug,
+        });
+      }
+    });
+    if (articleObj?.category_id && !map.has(articleObj.category_id)) {
+      map.set(articleObj.category_id, {
+        value: articleObj.category_id,
+        label: articleObj.category || 'دسته‌بندی فعلی',
+      });
+    }
+    return [
+      {
+        value: '',
+        label: categoriesLoading
+          ? 'در حال بارگذاری دسته‌بندی‌ها...'
+          : 'انتخاب دسته‌بندی',
+      },
+      ...Array.from(map.values()),
+    ];
+  }, [categories, categoriesLoading, articleObj]);
+
+  const authorOptions = useMemo(() => {
+    const map = new Map();
+    if (articleObj?.author_id) {
+      map.set(articleObj.author_id, {
+        value: articleObj.author_id,
+        label: articleObj.author || 'نویسنده فعلی',
+      });
+    }
+    if (user?.id && !map.has(user.id)) {
+      map.set(user.id, {
+        value: user.id,
+        label: `${user.full_name || user.name || 'مدیر سیستم'} (شما)`,
+      });
+    }
+    instructors.forEach((inst) => {
+      if (inst?.id && !map.has(inst.id)) {
+        map.set(inst.id, {
+          value: inst.id,
+          label: inst.full_name || inst.name || inst.mobile,
+        });
+      }
+    });
+    return [
+      {
+        value: '',
+        label: instructorsLoading
+          ? 'در حال بارگذاری نویسندگان...'
+          : 'انتخاب نویسنده',
+      },
+      ...Array.from(map.values()),
+    ];
+  }, [articleObj, user, instructors, instructorsLoading]);
+
+  if (listLoading || detailLoading) {
+    return (
+      <div className="flex justify-center py-40">
+        <Spinner />
+      </div>
+    );
+  }
+
+  if (detailError || !articleObj?.id) {
+    return (
+      <div className="rounded-2xl bg-[#EDF1F8] p-32 text-center shadow-[-4px_-4px_12px_0px_#FFFFFFE5,_6px_6px_16px_0px_#A3B1C680]">
+        <p className="text-sm font-bold text-[#B91C1C]">
+          مقاله مورد نظر یافت نشد یا در دریافت اطلاعات خطا رخ داد.
+        </p>
+        <Link
+          to="/panel-admin/articles"
+          className="text-primary-600 mt-16 inline-block text-xs font-bold hover:underline"
+        >
+          بازگشت به لیست مقالات
+        </Link>
+      </div>
+    );
+  }
+
+  return (
+    <ArticleEditForm
+      key={articleObj.id}
+      articleObj={articleObj}
+      categoryOptions={categoryOptions}
+      authorOptions={authorOptions}
+    />
   );
 }
 

@@ -4,142 +4,104 @@ import { zodResolver } from '@hookform/resolvers/zod';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { motion } from 'framer-motion';
 import { useForm, useWatch } from 'react-hook-form';
-import { Link, useNavigate, useSearchParams } from 'react-router';
+import { Link, useNavigate, useParams, useSearchParams } from 'react-router';
 import { toast } from 'sonner';
 
-import ChapterCard from '../../../../components/ui/ChapterCard';
 import Field from '../../../../components/ui/Field';
-import FileInput from '../../../../components/ui/FileInput';
 import FilterSelect from '../../../../components/ui/FilterSelect';
 import SectionHeader from '../../../../components/ui/SectionHeader';
 import Spinner from '../../../../components/ui/Spinner';
 import ToggleSwitch from '../../../../components/ui/ToggleSwitch';
+import { getInstructors } from '../../../../services/adminApi';
 import {
-  addChapter as addChapterApi,
-  getCourseBySlug,
-  getCourses,
+  getAdminCourseById,
+  getAdminCourses,
+  getCategories,
+  updateCourse,
 } from '../../../../services/courseApi';
 import { adminCourseCreateSchema } from '../../../../validation/admin.schema';
+import {
+  courseTypeOptions,
+  inputClass,
+  slugify,
+  statusOptions,
+} from '../new/constants';
 
-const levelOptions = [
-  { value: '', label: 'انتخاب سطح دوره' },
-  { value: 'beginner', label: 'مبتدی' },
-  { value: 'intermediate', label: 'متوسط' },
-  { value: 'advanced', label: 'پیشرفته' },
-];
+const UUID_PATTERN =
+  /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
-const statusOptions = [
-  { value: 'draft', label: 'پیش‌نویس' },
-  { value: 'published', label: 'منتشر شده' },
-  { value: 'archived', label: 'آرشیو شده' },
-];
+const mapCourseChapters = (rawChapters) =>
+  (Array.isArray(rawChapters) ? rawChapters : []).map((ch, idx) => ({
+    key: ch.id || `ch-${idx + 1}`,
+    id: ch.id || null,
+    title: ch.title || '',
+    sort_order: ch.sort_order || idx + 1,
+    episodes: (Array.isArray(ch.episodes) ? ch.episodes : []).map(
+      (ep, epIdx) => ({
+        key: ep.id || `ep-${idx + 1}-${epIdx + 1}`,
+        id: ep.id || null,
+        title: ep.title || '',
+        duration: ep.duration || '۱۵ دقیقه',
+        video_url: ep.video_url || '',
+        is_free: Boolean(ep.is_free),
+        sort_order: ep.sort_order || epIdx + 1,
+      }),
+    ),
+  }));
 
-const categoryOptions = [
-  { value: '', label: 'انتخاب دسته‌بندی' },
-  { value: '1', label: 'پایتون' },
-  { value: '2', label: 'فرانت‌اند' },
-  { value: '3', label: 'بک‌اند' },
-  { value: '4', label: 'طراحی' },
-  { value: '5', label: 'علم داده' },
-];
-
-const teacherOptions = [
-  { value: '', label: 'انتخاب مدرس' },
-  { value: '1', label: 'مریم احمدی' },
-  { value: '2', label: 'داود بهمنی' },
-  { value: '3', label: 'سارا محمدی' },
-  { value: '4', label: 'علی رضایی' },
-];
-
-const inputClass =
-  'w-full rounded-xl bg-[#E4E9F2] px-12 py-10 text-[11px] text-[#1C2B4A] placeholder-[#8A96B0] shadow-[inset_-2px_-2px_4px_0px_#FFFFFFCC,_inset_2px_2px_5px_0px_#A3B1C666] outline-none transition';
-
-function PanelAdminCourseEdit() {
-  const [searchParams] = useSearchParams();
-  const slugParam = searchParams.get('slug');
+function CourseEditForm({ courseObj, categoryOptions, instructorOptions }) {
   const navigate = useNavigate();
   const queryClient = useQueryClient();
 
-  const { data: coursesList, isLoading: listLoading } = useQuery({
-    queryKey: ['admin-courses'],
-    queryFn: () => getCourses({ limit: 50 }),
-    enabled: !slugParam,
+  const [slugTouched, setSlugTouched] = useState(true);
+  const [chapters, setChapters] = useState(() =>
+    mapCourseChapters(courseObj.chapters),
+  );
+  const [newChapterTitle, setNewChapterTitle] = useState('');
+  const [openChapterKey, setOpenChapterKey] = useState(null);
+  const [newEpisodeForm, setNewEpisodeForm] = useState({
+    title: '',
+    duration: '',
+    video_url: '',
+    is_free: false,
   });
 
-  const fallbackSlug =
-    slugParam ||
-    (Array.isArray(coursesList?.data) && coursesList.data[0]?.slug) ||
-    (Array.isArray(coursesList) && coursesList[0]?.slug) ||
-    '';
-
-  const { data: courseDetail, isLoading: detailLoading } = useQuery({
-    queryKey: ['course', fallbackSlug],
-    queryFn: () => getCourseBySlug(fallbackSlug),
-    enabled: Boolean(fallbackSlug),
-  });
-
-  const courseObj = courseDetail?.data || courseDetail || {};
-
-  const { register, handleSubmit, control, setValue } = useForm({
+  const {
+    register,
+    handleSubmit,
+    control,
+    setValue,
+    formState: { errors },
+  } = useForm({
     resolver: zodResolver(adminCourseCreateSchema),
-    values: {
-      title: courseObj.title || 'دوره جامع برنامه‌نویسی',
-      slug: courseObj.slug || fallbackSlug || 'course-slug',
-      description:
-        courseObj.description || 'توضیحات جامع دوره و سرفصل‌های آموزشی.',
-      duration: courseObj.duration || '۲۸ ساعت',
-      status: courseObj.is_published === false ? 'draft' : 'published',
-      level: courseObj.level || 'advanced',
-      has_support: true,
-      is_active: courseObj.is_published ?? true,
-      price: String(courseObj.price ?? 1500000),
-      discount_price: '',
-      category_id: '2',
-      teacher_id: '2',
+    defaultValues: {
+      title: courseObj.title || '',
+      english_title: courseObj.english_title || '',
+      slug: courseObj.slug || '',
+      description: courseObj.description || '',
+      course_type: courseObj.course_type || 'online',
+      total_hours: String(courseObj.total_hours ?? 0),
+      status: courseObj.status || 'published',
+      original_price: String(courseObj.original_price ?? 0),
+      final_price: String(
+        courseObj.final_price ?? courseObj.original_price ?? 0,
+      ),
+      category_id: courseObj.category_id || '',
+      instructor_id: courseObj.instructor_id || '',
+      cover_url: courseObj.cover_url || '',
+      preview_video_url: courseObj.preview_video_url || '',
     },
   });
 
   const watched = useWatch({ control });
-  const [slugTouched, setSlugTouched] = useState(true);
-  const [coverImgName, setCoverImgName] = useState(
-    courseObj.thumbnail_url || 'course-cover.jpg',
-  );
-  const [coverVideoName, setCoverVideoName] = useState('course-intro.mp4');
-  const [newChapterTitle, setNewChapterTitle] = useState('');
-
-  const chapters = (
-    Array.isArray(courseObj.chapters) ? courseObj.chapters : []
-  ).map((ch, idx) => ({
-    id: ch.id || idx + 1,
-    title: ch.title || `فصل ${idx + 1}`,
-    sort_order: ch.order_index || idx + 1,
-    episodes: (Array.isArray(ch.episodes) ? ch.episodes : []).map(
-      (ep, epIdx) => ({
-        id: ep.id || epIdx + 1,
-        title: ep.title || `جلسه ${epIdx + 1}`,
-        duration: ep.duration_seconds
-          ? `${Math.max(1, Math.round(ep.duration_seconds / 60))} دقیقه`
-          : '۱۰ دقیقه',
-        video: ep.video_url || 'video.mp4',
-        is_free: Boolean(ep.is_free_preview),
-        sort_order: ep.order_index || epIdx + 1,
-      }),
-    ),
-  }));
 
   const canSubmit =
     (watched.title || '').trim() !== '' &&
     (watched.slug || '').trim() !== '' &&
     (watched.description || '').trim() !== '' &&
-    (watched.level || '') !== '' &&
-    String(watched.price ?? '').trim() !== '';
-
-  const slugify = (text) =>
-    text
-      .trim()
-      .toLowerCase()
-      .replace(/\s+/g, '-')
-      .replace(/[^\w\u0600-\u06FF-]/g, '');
+    String(watched.original_price ?? '').trim() !== '' &&
+    (watched.category_id || '').trim() !== '' &&
+    (watched.instructor_id || '').trim() !== '';
 
   const handleTitleChange = (e) => {
     const title = e.target.value;
@@ -149,40 +111,131 @@ function PanelAdminCourseEdit() {
     }
   };
 
-  const addChapterMutation = useMutation({
-    mutationFn: (title) =>
-      addChapterApi(courseObj.id, {
-        title,
-        order_index: chapters.length + 1,
+  const handleAddChapter = () => {
+    if (!newChapterTitle.trim()) return;
+    setChapters((prev) => [
+      ...prev,
+      {
+        key: `new-ch-${Date.now()}`,
+        id: null,
+        title: newChapterTitle.trim(),
+        sort_order: prev.length + 1,
+        episodes: [],
+      },
+    ]);
+    setNewChapterTitle('');
+  };
+
+  const handleRemoveChapter = (chapterKey) => {
+    setChapters((prev) =>
+      prev
+        .filter((ch) => ch.key !== chapterKey)
+        .map((ch, idx) => ({ ...ch, sort_order: idx + 1 })),
+    );
+  };
+
+  const handleChapterTitleChange = (chapterKey, nextTitle) => {
+    setChapters((prev) =>
+      prev.map((ch) =>
+        ch.key === chapterKey ? { ...ch, title: nextTitle } : ch,
+      ),
+    );
+  };
+
+  const handleAddEpisode = (chapterKey) => {
+    if (!newEpisodeForm.title.trim()) return;
+    setChapters((prev) =>
+      prev.map((ch) => {
+        if (ch.key !== chapterKey) return ch;
+        return {
+          ...ch,
+          episodes: [
+            ...ch.episodes,
+            {
+              key: `new-ep-${Date.now()}`,
+              id: null,
+              title: newEpisodeForm.title.trim(),
+              duration: newEpisodeForm.duration.trim() || '۱۵ دقیقه',
+              video_url: newEpisodeForm.video_url.trim(),
+              is_free: Boolean(newEpisodeForm.is_free),
+              sort_order: ch.episodes.length + 1,
+            },
+          ],
+        };
       }),
-    onSuccess: () => {
-      setNewChapterTitle('');
-      queryClient.invalidateQueries({ queryKey: ['course', fallbackSlug] });
-      toast.success('فصل جدید به دوره اضافه شد.');
+    );
+    setNewEpisodeForm({
+      title: '',
+      duration: '',
+      video_url: '',
+      is_free: false,
+    });
+    setOpenChapterKey(null);
+  };
+
+  const handleRemoveEpisode = (chapterKey, epKey) => {
+    setChapters((prev) =>
+      prev.map((ch) => {
+        if (ch.key !== chapterKey) return ch;
+        return {
+          ...ch,
+          episodes: ch.episodes
+            .filter((ep) => ep.key !== epKey)
+            .map((ep, idx) => ({ ...ep, sort_order: idx + 1 })),
+        };
+      }),
+    );
+  };
+
+  const updateMutation = useMutation({
+    mutationFn: (formData) =>
+      updateCourse(courseObj.id, {
+        ...formData,
+        chapters: chapters
+          .filter((ch) => ch.title.trim().length >= 2)
+          .map((ch, idx) => ({
+            ...(ch.id && UUID_PATTERN.test(String(ch.id)) ? { id: ch.id } : {}),
+            title: ch.title.trim(),
+            sort_order: idx + 1,
+            episodes: ch.episodes
+              .filter((ep) => ep.title.trim().length >= 2)
+              .map((ep, epIdx) => ({
+                ...(ep.id && UUID_PATTERN.test(String(ep.id))
+                  ? { id: ep.id }
+                  : {}),
+                title: ep.title.trim(),
+                duration: ep.duration.trim() || '۱۵ دقیقه',
+                video_url: ep.video_url.trim(),
+                is_free: Boolean(ep.is_free),
+                sort_order: epIdx + 1,
+              })),
+          })),
+      }),
+    onSuccess: (res) => {
+      queryClient.invalidateQueries({ queryKey: ['admin-courses'] });
+      queryClient.invalidateQueries({ queryKey: ['courses'] });
+      queryClient.invalidateQueries({
+        queryKey: ['admin-course', courseObj.id],
+      });
+      toast.success(res?.message || 'تغییرات دوره با موفقیت ذخیره شد.');
+      navigate('/panel-admin/courses');
     },
     onError: (err) => {
-      toast.error(err?.message || 'خطا در افزودن فصل.');
+      const msg =
+        err?.response?.data?.detail ||
+        err?.response?.data?.message ||
+        err?.message ||
+        'خطا در بروزرسانی اطلاعات دوره.';
+      toast.error(msg);
     },
   });
 
-  const handleAddChapter = () => {
-    if (!newChapterTitle.trim() || !courseObj.id) return;
-    addChapterMutation.mutate(newChapterTitle.trim());
+  const onSubmit = (data) => {
+    updateMutation.mutate(data);
   };
-
-  const onSubmit = () => {
-    queryClient.invalidateQueries({ queryKey: ['courses'] });
-    queryClient.invalidateQueries({ queryKey: ['admin-courses'] });
-    toast.success('تغییرات دوره با موفقیت ذخیره شد.');
-    navigate('/panel-admin/courses');
-  };
-
-  if (listLoading || detailLoading) {
-    return <Spinner />;
-  }
 
   return (
-    <form onSubmit={handleSubmit(onSubmit)}>
+    <form onSubmit={handleSubmit(onSubmit)} noValidate>
       <motion.div
         initial={{ opacity: 0, x: -40 }}
         animate={{ opacity: 1, x: 0 }}
@@ -195,8 +248,8 @@ function PanelAdminCourseEdit() {
           </h1>
           <p className="pt-8 text-[12px] text-[#8A96B0]">
             شناسه دوره:{' '}
-            <span className="text-primary-600 font-black">
-              #{courseObj.id || '—'}
+            <span className="text-primary-600 font-black" dir="ltr">
+              {courseObj.id || '—'}
             </span>
           </p>
         </div>
@@ -214,7 +267,7 @@ function PanelAdminCourseEdit() {
       >
         <SectionHeader title="اطلاعات پایه" />
         <div className="grid grid-cols-1 gap-20 md:grid-cols-2">
-          <Field label="عنوان دوره" required>
+          <Field label="عنوان دوره" required error={errors.title?.message}>
             <input
               type="text"
               value={watched.title || ''}
@@ -227,6 +280,7 @@ function PanelAdminCourseEdit() {
             label="اسلاگ (Slug)"
             required
             hint="در URL دوره استفاده می‌شود"
+            error={errors.slug?.message}
           >
             <input
               type="text"
@@ -241,7 +295,27 @@ function PanelAdminCourseEdit() {
             />
           </Field>
         </div>
-        <Field label="توضیحات" required className="mt-20">
+        <Field
+          label="عنوان انگلیسی دوره (اختیاری)"
+          hint="در نسخه انگلیسی گواهی‌نامه نمایش داده می‌شود"
+          className="mt-20"
+          error={errors.english_title?.message}
+        >
+          <input
+            type="text"
+            dir="ltr"
+            maxLength={255}
+            {...register('english_title')}
+            placeholder="e.g. Complete Python Course"
+            className={inputClass}
+          />
+        </Field>
+        <Field
+          label="توضیحات"
+          required
+          className="mt-20"
+          error={errors.description?.message}
+        >
           <textarea
             rows={5}
             {...register('description')}
@@ -259,63 +333,79 @@ function PanelAdminCourseEdit() {
       >
         <SectionHeader title="جزئیات دوره" />
         <div className="grid grid-cols-1 gap-20 md:grid-cols-3">
-          <Field label="سطح دوره" required>
+          <Field label="نوع برگزاری دوره" required>
             <FilterSelect
-              options={levelOptions}
-              value={watched.level || 'advanced'}
-              onChange={(v) => setValue('level', v)}
+              options={courseTypeOptions}
+              value={watched.course_type || 'online'}
+              onChange={(v) =>
+                setValue('course_type', v, { shouldValidate: true })
+              }
             />
           </Field>
-          <Field label="مدت زمان">
+          <Field label="مدت زمان کل (ساعت)" error={errors.total_hours?.message}>
             <input
-              type="text"
-              {...register('duration')}
-              placeholder="مثلاً ۲۸ ساعت"
+              type="number"
+              min="0"
+              {...register('total_hours')}
+              placeholder="مثلاً 28"
               className={inputClass}
             />
           </Field>
-          <Field label="وضعیت">
+          <Field label="وضعیت انتشار">
             <FilterSelect
               options={statusOptions}
               value={watched.status || 'published'}
-              onChange={(v) => setValue('status', v)}
+              onChange={(v) => setValue('status', v, { shouldValidate: true })}
             />
           </Field>
         </div>
+
         <div className="mt-20 grid grid-cols-1 gap-20 md:grid-cols-2">
-          <Field label="قیمت (تومان)" required>
+          <Field
+            label="قیمت اصلی (تومان)"
+            required
+            error={errors.original_price?.message}
+          >
             <input
               type="number"
-              {...register('price')}
-              placeholder="۱۲۰۰۰۰۰"
+              min="0"
+              {...register('original_price')}
+              placeholder="1200000"
               className={inputClass}
             />
           </Field>
           <Field
-            label="قیمت با تخفیف (تومان)"
-            hint="در صورت خالی بودن، بدون تخفیف نمایش داده می‌شود"
+            label="قیمت نهایی / با تخفیف (تومان)"
+            hint="در صورت خالی بودن، برابر با قیمت اصلی ذخیره می‌شود"
+            error={errors.final_price?.message}
           >
             <input
               type="number"
-              {...register('discount_price')}
-              placeholder="۹۸۰۰۰۰"
+              min="0"
+              {...register('final_price')}
+              placeholder="980000"
               className={inputClass}
             />
           </Field>
         </div>
+
         <div className="mt-20 grid grid-cols-1 gap-20 md:grid-cols-2">
-          <Field label="دسته‌بندی">
+          <Field label="دسته‌بندی" required error={errors.category_id?.message}>
             <FilterSelect
               options={categoryOptions}
-              value={watched.category_id || '2'}
-              onChange={(v) => setValue('category_id', v)}
+              value={watched.category_id || ''}
+              onChange={(v) =>
+                setValue('category_id', v, { shouldValidate: true })
+              }
             />
           </Field>
-          <Field label="مدرس">
+          <Field label="مدرس" required error={errors.instructor_id?.message}>
             <FilterSelect
-              options={teacherOptions}
-              value={watched.teacher_id || '2'}
-              onChange={(v) => setValue('teacher_id', v)}
+              options={instructorOptions}
+              value={watched.instructor_id || ''}
+              onChange={(v) =>
+                setValue('instructor_id', v, { shouldValidate: true })
+              }
             />
           </Field>
         </div>
@@ -327,56 +417,32 @@ function PanelAdminCourseEdit() {
         transition={{ duration: 0.5, delay: 0.15, ease: 'easeOut' }}
         className="mt-20 rounded-2xl bg-[#EDF1F8] p-20 shadow-[-4px_-4px_12px_0px_#FFFFFFE5,_6px_6px_16px_0px_#A3B1C680]"
       >
-        <SectionHeader title="رسانه و تنظیمات" />
+        <SectionHeader title="رسانه دوره" />
         <div className="grid grid-cols-1 gap-20 md:grid-cols-2">
           <Field
-            label="تصویر کاور"
-            hint={
-              coverImgName
-                ? 'برای تغییر، فایل جدید انتخاب کنید'
-                : 'JPG یا PNG، حداکثر ۲ مگابایت'
-            }
+            label="آدرس تصویر کاور (Cover URL)"
+            error={errors.cover_url?.message}
           >
-            <FileInput
-              fileName={coverImgName}
-              accept="image/*"
-              onChange={(e) => {
-                const f = e.target.files?.[0];
-                if (f) setCoverImgName(f.name);
-              }}
+            <input
+              type="text"
+              dir="ltr"
+              {...register('cover_url')}
+              placeholder="https://cdn.kadcoda.ir/covers/course.jpg"
+              className={inputClass}
             />
           </Field>
           <Field
-            label="ویدیو کاور"
-            hint={
-              coverVideoName
-                ? 'برای تغییر، فایل جدید انتخاب کنید'
-                : 'ویدیوی معرفی کوتاه دوره'
-            }
+            label="آدرس ویدیو معرفی (Preview Video URL)"
+            error={errors.preview_video_url?.message}
           >
-            <FileInput
-              fileName={coverVideoName}
-              accept="video/*"
-              onChange={(e) => {
-                const f = e.target.files?.[0];
-                if (f) setCoverVideoName(f.name);
-              }}
+            <input
+              type="text"
+              dir="ltr"
+              {...register('preview_video_url')}
+              placeholder="https://cdn.kadcoda.ir/videos/preview.mp4"
+              className={inputClass}
             />
           </Field>
-        </div>
-        <div className="mt-20 grid grid-cols-1 gap-20 md:grid-cols-2">
-          <ToggleSwitch
-            checked={Boolean(watched.has_support)}
-            onChange={(v) => setValue('has_support', v)}
-            label="پشتیبانی دارد"
-            description="امکان ارسال تیکت برای دانشجویان"
-          />
-          <ToggleSwitch
-            checked={Boolean(watched.is_active)}
-            onChange={(v) => setValue('is_active', v)}
-            label="دوره فعال باشد"
-            description="در صورت غیرفعال بودن نمایش داده نمی‌شود"
-          />
         </div>
       </motion.div>
 
@@ -386,7 +452,7 @@ function PanelAdminCourseEdit() {
         transition={{ duration: 0.5, delay: 0.2, ease: 'easeOut' }}
         className="mt-20 rounded-2xl bg-[#EDF1F8] p-20 shadow-[-4px_-4px_12px_0px_#FFFFFFE5,_6px_6px_16px_0px_#A3B1C680]"
       >
-        <SectionHeader title="محتوای دوره" />
+        <SectionHeader title="محتوای دوره (سرفصل‌ها و جلسات)" />
 
         <div className="flex flex-col gap-12 sm:flex-row">
           <input
@@ -405,35 +471,173 @@ function PanelAdminCourseEdit() {
           <button
             type="button"
             onClick={handleAddChapter}
-            disabled={!newChapterTitle.trim() || addChapterMutation.isPending}
+            disabled={!newChapterTitle.trim()}
             className={`to-primary-600 inline-flex items-center justify-center gap-8 rounded-xl bg-gradient-to-br from-[#1E4D9C] px-20 py-10 text-[11px] font-black whitespace-nowrap text-white shadow-[3px_3px_8px_0px_#193B734D] transition duration-200 hover:brightness-110 ${!newChapterTitle.trim() ? 'cursor-not-allowed opacity-50' : 'cursor-pointer'}`}
           >
-            <svg
-              xmlns="http://www.w3.org/2000/svg"
-              fill="none"
-              viewBox="0 0 24 24"
-              strokeWidth={2}
-              stroke="currentColor"
-              className="h-16 w-16"
-            >
-              <path
-                strokeLinecap="round"
-                strokeLinejoin="round"
-                d="M12 4.5v15m7.5-7.5h-15"
-              />
-            </svg>
             افزودن فصل
           </button>
         </div>
         <p className="mt-8 text-[10px] text-[#8A96B0]">
-          ترتیب فصل به‌صورت خودکار تعیین می‌شود (فصل {chapters.length + 1})
+          تغییرات فصل‌ها و اپیزودها با کلیک روی «ذخیره تغییرات» به‌صورت یکپارچه
+          ثبت می‌شوند.
         </p>
       </motion.div>
 
       {chapters.length > 0 && (
-        <div className="mt-20 flex flex-col gap-20">
+        <div className="mt-20 flex flex-col gap-16">
           {chapters.map((chapter, idx) => (
-            <ChapterCard key={chapter.id} chapter={chapter} index={idx} />
+            <div
+              key={chapter.key}
+              className="rounded-2xl bg-[#EDF1F8] p-20 shadow-[-4px_-4px_12px_0px_#FFFFFFE5,_6px_6px_16px_0px_#A3B1C680]"
+            >
+              <div className="flex flex-wrap items-center justify-between gap-12">
+                <div className="flex flex-1 items-center gap-12">
+                  <span className="text-primary-600 flex h-40 w-40 shrink-0 items-center justify-center rounded-xl bg-[#DCE5F4] text-xs font-black shadow-[inset_-2px_-2px_4px_0px_#FFFFFFCC,_inset_2px_2px_5px_0px_#A3B1C666]">
+                    {idx + 1}
+                  </span>
+                  <input
+                    type="text"
+                    value={chapter.title}
+                    onChange={(e) =>
+                      handleChapterTitleChange(chapter.key, e.target.value)
+                    }
+                    className={`${inputClass} max-w-400`}
+                  />
+                </div>
+
+                <div className="flex items-center gap-8">
+                  <button
+                    type="button"
+                    onClick={() =>
+                      setOpenChapterKey((prev) =>
+                        prev === chapter.key ? null : chapter.key,
+                      )
+                    }
+                    className="text-primary-600 cursor-pointer rounded-xl bg-[#DCE5F4] px-12 py-8 text-[10px] font-bold shadow-[inset_-2px_-2px_3px_0px_#FFFFFFCC,_inset_2px_2px_4px_0px_#A3B1C666]"
+                  >
+                    {openChapterKey === chapter.key ? 'بستن' : 'افزودن اپیزود'}
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => handleRemoveChapter(chapter.key)}
+                    className="cursor-pointer rounded-xl bg-[#FEE2E2] px-12 py-8 text-[10px] font-bold text-[#B91C1C]"
+                  >
+                    حذف فصل
+                  </button>
+                </div>
+              </div>
+
+              {chapter.episodes.length > 0 && (
+                <div className="mt-14 flex flex-col gap-8">
+                  {chapter.episodes.map((ep, epIdx) => (
+                    <div
+                      key={ep.key}
+                      className="flex flex-wrap items-center justify-between gap-10 rounded-lg bg-[#E4E9F2] p-12 shadow-[inset_-2px_-2px_4px_0px_#FFFFFFCC,_inset_2px_2px_5px_0px_#A3B1C666]"
+                    >
+                      <div className="flex items-center gap-10">
+                        <span className="text-[10px] font-black text-[#8A96B0]">
+                          #{epIdx + 1}
+                        </span>
+                        <div className="flex flex-col gap-2">
+                          <span className="text-[11px] font-bold text-[#1C2B4A]">
+                            {ep.title}
+                          </span>
+                          <span className="text-[10px] text-[#8A96B0]">
+                            {ep.duration}
+                          </span>
+                        </div>
+                      </div>
+                      <div className="flex items-center gap-8">
+                        {ep.is_free && (
+                          <span className="rounded-full bg-[#DCFCE7] px-10 py-2 text-[10px] font-bold text-[#15803D]">
+                            رایگان
+                          </span>
+                        )}
+                        <button
+                          type="button"
+                          onClick={() =>
+                            handleRemoveEpisode(chapter.key, ep.key)
+                          }
+                          className="cursor-pointer rounded-lg bg-[#FEE2E2] px-10 py-4 text-[10px] font-bold text-[#B91C1C]"
+                        >
+                          حذف
+                        </button>
+                      </div>
+                    </div>
+                  ))}
+                </div>
+              )}
+
+              {openChapterKey === chapter.key && (
+                <div className="mt-14 rounded-xl bg-[#E4E9F2] p-16 shadow-[inset_-2px_-2px_4px_0px_#FFFFFFCC,_inset_2px_2px_5px_0px_#A3B1C666]">
+                  <div className="grid grid-cols-1 gap-12 md:grid-cols-2">
+                    <Field label="عنوان اپیزود" required>
+                      <input
+                        type="text"
+                        value={newEpisodeForm.title}
+                        onChange={(e) =>
+                          setNewEpisodeForm((prev) => ({
+                            ...prev,
+                            title: e.target.value,
+                          }))
+                        }
+                        placeholder="مثلاً معرفی معماری"
+                        className={inputClass}
+                      />
+                    </Field>
+                    <Field label="مدت زمان" required>
+                      <input
+                        type="text"
+                        value={newEpisodeForm.duration}
+                        onChange={(e) =>
+                          setNewEpisodeForm((prev) => ({
+                            ...prev,
+                            duration: e.target.value,
+                          }))
+                        }
+                        placeholder="مثلاً ۱۵ دقیقه"
+                        className={inputClass}
+                      />
+                    </Field>
+                  </div>
+                  <div className="mt-12 grid grid-cols-1 gap-12 md:grid-cols-2">
+                    <Field label="آدرس ویدیو (Video URL)">
+                      <input
+                        type="text"
+                        dir="ltr"
+                        value={newEpisodeForm.video_url}
+                        onChange={(e) =>
+                          setNewEpisodeForm((prev) => ({
+                            ...prev,
+                            video_url: e.target.value,
+                          }))
+                        }
+                        placeholder="https://cdn.kadcoda.ir/videos/ep.mp4"
+                        className={inputClass}
+                      />
+                    </Field>
+                    <ToggleSwitch
+                      checked={newEpisodeForm.is_free}
+                      onChange={(v) =>
+                        setNewEpisodeForm((prev) => ({ ...prev, is_free: v }))
+                      }
+                      label="اپیزود رایگان"
+                      description="بدون خرید دوره هم قابل تماشا باشد"
+                    />
+                  </div>
+                  <div className="mt-12 flex justify-end">
+                    <button
+                      type="button"
+                      onClick={() => handleAddEpisode(chapter.key)}
+                      disabled={!newEpisodeForm.title.trim()}
+                      className="to-primary-600 cursor-pointer rounded-xl bg-gradient-to-br from-[#1E4D9C] px-16 py-8 text-[11px] font-black text-white disabled:cursor-not-allowed disabled:opacity-50"
+                    >
+                      افزودن به فصل
+                    </button>
+                  </div>
+                </div>
+              )}
+            </div>
           ))}
         </div>
       )}
@@ -447,13 +651,93 @@ function PanelAdminCourseEdit() {
         </Link>
         <button
           type="submit"
-          disabled={!canSubmit}
-          className={`to-primary-600 rounded-xl bg-gradient-to-br from-[#1E4D9C] px-20 py-12 text-[11px] font-black text-white shadow-[3px_3px_8px_0px_#193B734D] transition duration-200 ${canSubmit ? 'cursor-pointer hover:brightness-110' : 'cursor-not-allowed opacity-50'}`}
+          disabled={!canSubmit || updateMutation.isPending}
+          className={`to-primary-600 rounded-xl bg-gradient-to-br from-[#1E4D9C] px-20 py-12 text-[11px] font-black text-white shadow-[3px_3px_8px_0px_#193B734D] transition duration-200 ${canSubmit && !updateMutation.isPending ? 'cursor-pointer hover:brightness-110' : 'cursor-not-allowed opacity-50'}`}
         >
-          ذخیره تغییرات
+          {updateMutation.isPending ? 'در حال ذخیره...' : 'ذخیره تغییرات'}
         </button>
       </div>
     </form>
+  );
+}
+
+function PanelAdminCourseEdit() {
+  const { courseId: routeCourseId } = useParams();
+  const [searchParams] = useSearchParams();
+  const queryId = searchParams.get('id');
+  const directCourseId = routeCourseId || queryId || '';
+
+  const { data: coursesList, isLoading: listLoading } = useQuery({
+    queryKey: ['admin-courses'],
+    queryFn: () => getAdminCourses({ limit: 50 }),
+    enabled: !directCourseId,
+  });
+
+  const resolvedCourseId = directCourseId || coursesList?.items?.[0]?.id || '';
+
+  const {
+    data: courseDetail,
+    isLoading: detailLoading,
+    isError,
+  } = useQuery({
+    queryKey: ['admin-course', resolvedCourseId],
+    queryFn: () => getAdminCourseById(resolvedCourseId),
+    enabled: Boolean(resolvedCourseId),
+  });
+
+  const { data: categories = [] } = useQuery({
+    queryKey: ['categories', 'course'],
+    queryFn: () => getCategories('course'),
+  });
+
+  const { data: instructors = [] } = useQuery({
+    queryKey: ['admin-instructors'],
+    queryFn: getInstructors,
+  });
+
+  const categoryOptions = [
+    { value: '', label: 'انتخاب دسته‌بندی' },
+    ...categories.map((cat) => ({
+      value: String(cat.id),
+      label: cat.title,
+    })),
+  ];
+
+  const instructorOptions = [
+    { value: '', label: 'انتخاب مدرس' },
+    ...instructors.map((inst) => ({
+      value: String(inst.id),
+      label: inst.full_name || inst.name || inst.mobile,
+    })),
+  ];
+
+  if (listLoading || detailLoading) {
+    return <Spinner />;
+  }
+
+  if (isError || !courseDetail) {
+    return (
+      <div className="rounded-2xl bg-[#EDF1F8] p-30 text-center shadow-[-4px_-4px_12px_0px_#FFFFFFE5,_6px_6px_16px_0px_#A3B1C680]">
+        <p className="text-sm font-black text-[#B91C1C]">
+          دوره مورد نظر یافت نشد یا خطایی در بارگذاری رخ داد.
+        </p>
+        <Link
+          to="/panel-admin/courses"
+          className="text-primary-600 mt-14 inline-block text-xs font-bold hover:underline"
+        >
+          بازگشت به لیست دوره‌ها
+        </Link>
+      </div>
+    );
+  }
+
+  return (
+    <CourseEditForm
+      key={courseDetail.id}
+      courseObj={courseDetail}
+      categoryOptions={categoryOptions}
+      instructorOptions={instructorOptions}
+    />
   );
 }
 

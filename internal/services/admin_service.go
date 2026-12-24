@@ -114,7 +114,10 @@ func (s *AdminService) ListUsers(ctx context.Context, filter dto.AdminListFilter
 
 	query := s.db.WithContext(ctx).Model(&models.User{})
 
-	if role := strings.TrimSpace(filter.Role); role != "" {
+	if role := strings.ToLower(strings.TrimSpace(filter.Role)); role != "" {
+		if role == "teacher" {
+			role = models.RoleInstructor
+		}
 		query = query.Where("role = ?", role)
 	}
 	if status := strings.TrimSpace(filter.Status); status != "" {
@@ -161,6 +164,36 @@ func (s *AdminService) UpdateUser(ctx context.Context, userID uuid.UUID, req dto
 
 	if req.FullName != nil && strings.TrimSpace(*req.FullName) != "" {
 		user.FullName = strings.TrimSpace(*req.FullName)
+	}
+	if req.EnglishName != nil {
+		trimmed := strings.TrimSpace(*req.EnglishName)
+		if trimmed == "" {
+			user.EnglishName = nil
+		} else {
+			user.EnglishName = &trimmed
+		}
+	}
+	if req.NationalCode != nil {
+		trimmed := strings.TrimSpace(*req.NationalCode)
+		if trimmed == "" {
+			user.NationalCode = nil
+		} else {
+			if !dto.IsValidNationalCode(trimmed) {
+				return nil, ErrInvalidNationalCode
+			}
+			user.NationalCode = &trimmed
+		}
+	}
+	if req.Gender != nil {
+		trimmed := strings.ToLower(strings.TrimSpace(*req.Gender))
+		if trimmed == "" {
+			user.Gender = nil
+		} else {
+			if !dto.IsValidGender(trimmed) {
+				return nil, ErrInvalidGender
+			}
+			user.Gender = &trimmed
+		}
 	}
 	if req.Mobile != nil && strings.TrimSpace(*req.Mobile) != "" {
 		user.Mobile = strings.TrimSpace(*req.Mobile)

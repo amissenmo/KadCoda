@@ -1,29 +1,52 @@
 import { useState } from 'react';
 
 import { zodResolver } from '@hookform/resolvers/zod';
+import { useQuery } from '@tanstack/react-query';
 import { motion } from 'framer-motion';
 import { useForm, useWatch } from 'react-hook-form';
 import { Link } from 'react-router';
 
 import Field from '../../../../components/ui/Field';
-import FileInput from '../../../../components/ui/FileInput';
 import FilterSelect from '../../../../components/ui/FilterSelect';
 import SectionHeader from '../../../../components/ui/SectionHeader';
-import ToggleSwitch from '../../../../components/ui/ToggleSwitch';
+import { getInstructors } from '../../../../services/adminApi';
+import { getCategories } from '../../../../services/courseApi';
 import { adminCourseCreateSchema } from '../../../../validation/admin.schema';
 import {
-  categoryOptions,
+  courseTypeOptions,
   inputClass,
-  levelOptions,
   slugify,
   statusOptions,
-  teacherOptions,
 } from './constants';
 
 function CourseInfoForm({ onSubmit, isSubmitting = false }) {
   const [slugTouched, setSlugTouched] = useState(false);
-  const [coverImgName, setCoverImgName] = useState('');
-  const [coverVideoName, setCoverVideoName] = useState('');
+
+  const { data: categories = [] } = useQuery({
+    queryKey: ['categories', 'course'],
+    queryFn: () => getCategories('course'),
+  });
+
+  const { data: instructors = [] } = useQuery({
+    queryKey: ['admin-instructors'],
+    queryFn: getInstructors,
+  });
+
+  const categoryOptions = [
+    { value: '', label: 'انتخاب دسته‌بندی' },
+    ...categories.map((cat) => ({
+      value: String(cat.id),
+      label: cat.title,
+    })),
+  ];
+
+  const instructorOptions = [
+    { value: '', label: 'انتخاب مدرس' },
+    ...instructors.map((inst) => ({
+      value: String(inst.id),
+      label: inst.full_name || inst.name || inst.mobile,
+    })),
+  ];
 
   const {
     register,
@@ -35,17 +58,18 @@ function CourseInfoForm({ onSubmit, isSubmitting = false }) {
     resolver: zodResolver(adminCourseCreateSchema),
     defaultValues: {
       title: '',
+      english_title: '',
       slug: '',
       description: '',
-      duration: '',
+      course_type: 'online',
+      total_hours: '',
       status: 'published',
-      level: 'beginner',
-      has_support: true,
-      is_active: true,
-      price: '',
-      discount_price: '',
+      original_price: '',
+      final_price: '',
       category_id: '',
-      teacher_id: '',
+      instructor_id: '',
+      cover_url: '',
+      preview_video_url: '',
     },
   });
 
@@ -55,8 +79,9 @@ function CourseInfoForm({ onSubmit, isSubmitting = false }) {
     (watched.title || '').trim() !== '' &&
     (watched.slug || '').trim() !== '' &&
     (watched.description || '').trim() !== '' &&
-    (watched.level || '') !== '' &&
-    String(watched.price ?? '').trim() !== '';
+    String(watched.original_price ?? '').trim() !== '' &&
+    (watched.category_id || '').trim() !== '' &&
+    (watched.instructor_id || '').trim() !== '';
 
   const handleTitleChange = (e) => {
     const title = e.target.value;
@@ -67,15 +92,11 @@ function CourseInfoForm({ onSubmit, isSubmitting = false }) {
   };
 
   const onValidSubmit = (data) => {
-    onSubmit?.({
-      ...data,
-      cover_img_name: coverImgName,
-      cover_video_name: coverVideoName,
-    });
+    onSubmit?.(data);
   };
 
   return (
-    <form onSubmit={handleSubmit(onValidSubmit)}>
+    <form onSubmit={handleSubmit(onValidSubmit)} noValidate>
       <motion.div
         initial={{ opacity: 0, x: -40 }}
         animate={{ opacity: 1, x: 0 }}
@@ -87,7 +108,7 @@ function CourseInfoForm({ onSubmit, isSubmitting = false }) {
           <span className="bg-secondary-300 absolute top-2 -left-10 h-16 w-4 rounded-full shadow-[0px_0px_6px_0px_#F7B928AA]"></span>
         </h1>
         <p className="pt-8 text-[12px] text-[#8A96B0]">
-          اطلاعات دوره را وارد کنید و در مرحله بعد محتوای آن را بسازید
+          اطلاعات دوره را وارد کنید و در مرحله بعد سرفصل‌ها و جلسات آن را بسازید
         </p>
       </motion.div>
 
@@ -99,7 +120,7 @@ function CourseInfoForm({ onSubmit, isSubmitting = false }) {
       >
         <SectionHeader title="اطلاعات پایه" />
         <div className="grid grid-cols-1 gap-20 md:grid-cols-2">
-          <Field label="عنوان دوره" required>
+          <Field label="عنوان دوره" required error={errors.title?.message}>
             <input
               type="text"
               value={watched.title || ''}
@@ -107,16 +128,12 @@ function CourseInfoForm({ onSubmit, isSubmitting = false }) {
               placeholder="مثلاً دوره جامع پایتون"
               className={inputClass}
             />
-            {errors.title && (
-              <span className="text-[10px] font-bold text-red-500">
-                {errors.title.message}
-              </span>
-            )}
           </Field>
           <Field
             label="اسلاگ (Slug)"
             required
             hint="در URL دوره استفاده می‌شود"
+            error={errors.slug?.message}
           >
             <input
               type="text"
@@ -129,25 +146,35 @@ function CourseInfoForm({ onSubmit, isSubmitting = false }) {
               placeholder="python-complete-course"
               className={inputClass}
             />
-            {errors.slug && (
-              <span className="text-[10px] font-bold text-red-500">
-                {errors.slug.message}
-              </span>
-            )}
           </Field>
         </div>
-        <Field label="توضیحات" required className="mt-20">
+        <Field
+          label="عنوان انگلیسی دوره (اختیاری)"
+          hint="در نسخه انگلیسی گواهی‌نامه نمایش داده می‌شود"
+          className="mt-20"
+          error={errors.english_title?.message}
+        >
+          <input
+            type="text"
+            dir="ltr"
+            maxLength={255}
+            {...register('english_title')}
+            placeholder="e.g. Complete Python Course"
+            className={inputClass}
+          />
+        </Field>
+        <Field
+          label="توضیحات"
+          required
+          className="mt-20"
+          error={errors.description?.message}
+        >
           <textarea
             rows={5}
             {...register('description')}
             placeholder="توضیحات کامل دوره، سرفصل‌ها، مخاطب هدف..."
             className={`${inputClass} resize-none`}
           />
-          {errors.description && (
-            <span className="text-[10px] font-bold text-red-500">
-              {errors.description.message}
-            </span>
-          )}
         </Field>
       </motion.div>
 
@@ -159,22 +186,25 @@ function CourseInfoForm({ onSubmit, isSubmitting = false }) {
       >
         <SectionHeader title="جزئیات دوره" />
         <div className="grid grid-cols-1 gap-20 md:grid-cols-3">
-          <Field label="سطح دوره" required>
+          <Field label="نوع برگزاری دوره" required>
             <FilterSelect
-              options={levelOptions}
-              value={watched.level || 'beginner'}
-              onChange={(v) => setValue('level', v, { shouldValidate: true })}
+              options={courseTypeOptions}
+              value={watched.course_type || 'online'}
+              onChange={(v) =>
+                setValue('course_type', v, { shouldValidate: true })
+              }
             />
           </Field>
-          <Field label="مدت زمان">
+          <Field label="مدت زمان کل (ساعت)" error={errors.total_hours?.message}>
             <input
-              type="text"
-              {...register('duration')}
-              placeholder="مثلاً ۲۸ ساعت"
+              type="number"
+              min="0"
+              {...register('total_hours')}
+              placeholder="مثلاً 28"
               className={inputClass}
             />
           </Field>
-          <Field label="وضعیت">
+          <Field label="وضعیت انتشار">
             <FilterSelect
               options={statusOptions}
               value={watched.status || 'published'}
@@ -182,45 +212,62 @@ function CourseInfoForm({ onSubmit, isSubmitting = false }) {
             />
           </Field>
         </div>
+
         <div className="mt-20 grid grid-cols-1 gap-20 md:grid-cols-2">
-          <Field label="قیمت (تومان)" required>
-            <input
-              type="number"
-              {...register('price')}
-              placeholder="۱۲۰۰۰۰۰"
-              className={inputClass}
-            />
-            {errors.price && (
-              <span className="text-[10px] font-bold text-red-500">
-                {errors.price.message}
-              </span>
-            )}
-          </Field>
           <Field
-            label="قیمت با تخفیف (تومان)"
-            hint="در صورت خالی بودن، بدون تخفیف نمایش داده می‌شود"
+            label="قیمت اصلی (تومان)"
+            required
+            error={errors.original_price?.message}
           >
             <input
               type="number"
-              {...register('discount_price')}
-              placeholder="۹۸۰۰۰۰"
+              min="0"
+              {...register('original_price')}
+              placeholder="1200000"
+              className={inputClass}
+            />
+          </Field>
+          <Field
+            label="قیمت نهایی / با تخفیف (تومان)"
+            hint="در صورت خالی بودن، برابر با قیمت اصلی ذخیره می‌شود"
+            error={errors.final_price?.message}
+          >
+            <input
+              type="number"
+              min="0"
+              {...register('final_price')}
+              placeholder="980000"
               className={inputClass}
             />
           </Field>
         </div>
+
         <div className="mt-20 grid grid-cols-1 gap-20 md:grid-cols-2">
-          <Field label="دسته‌بندی">
+          <Field label="دسته‌بندی" required error={errors.category_id?.message}>
             <FilterSelect
               options={categoryOptions}
               value={watched.category_id || ''}
-              onChange={(v) => setValue('category_id', v)}
+              onChange={(v) =>
+                setValue('category_id', v, { shouldValidate: true })
+              }
             />
           </Field>
-          <Field label="مدرس">
+          <Field
+            label="مدرس"
+            required
+            hint={
+              instructors.length === 0
+                ? 'ابتدا نقش یک کاربر را به مدرس تغییر دهید'
+                : undefined
+            }
+            error={errors.instructor_id?.message}
+          >
             <FilterSelect
-              options={teacherOptions}
-              value={watched.teacher_id || ''}
-              onChange={(v) => setValue('teacher_id', v)}
+              options={instructorOptions}
+              value={watched.instructor_id || ''}
+              onChange={(v) =>
+                setValue('instructor_id', v, { shouldValidate: true })
+              }
             />
           </Field>
         </div>
@@ -232,46 +279,34 @@ function CourseInfoForm({ onSubmit, isSubmitting = false }) {
         transition={{ duration: 0.5, delay: 0.15, ease: 'easeOut' }}
         className="mt-20 rounded-2xl bg-[#EDF1F8] p-20 shadow-[-4px_-4px_12px_0px_#FFFFFFE5,_6px_6px_16px_0px_#A3B1C680]"
       >
-        <SectionHeader title="رسانه و تنظیمات" />
+        <SectionHeader title="رسانه دوره" />
         <div className="grid grid-cols-1 gap-20 md:grid-cols-2">
-          <Field label="تصویر کاور" hint="JPG یا PNG، حداکثر ۲ مگابایت">
-            <FileInput
-              fileName={coverImgName}
-              accept="image/*"
-              onChange={(e) => {
-                const f = e.target.files?.[0];
-                if (f) {
-                  setCoverImgName(f.name);
-                }
-              }}
+          <Field
+            label="آدرس تصویر کاور (Cover URL)"
+            hint="لینک مستقیم تصویر یا مسیر نسبی مثل /images/react.png"
+            error={errors.cover_url?.message}
+          >
+            <input
+              type="text"
+              dir="ltr"
+              {...register('cover_url')}
+              placeholder="https://cdn.kadcoda.ir/covers/course.jpg"
+              className={inputClass}
             />
           </Field>
-          <Field label="ویدیو کاور" hint="ویدیوی معرفی کوتاه دوره">
-            <FileInput
-              fileName={coverVideoName}
-              accept="video/*"
-              onChange={(e) => {
-                const f = e.target.files?.[0];
-                if (f) {
-                  setCoverVideoName(f.name);
-                }
-              }}
+          <Field
+            label="آدرس ویدیو معرفی (Preview Video URL)"
+            hint="اختیاری — لینک ویدیوی معرفی کوتاه دوره"
+            error={errors.preview_video_url?.message}
+          >
+            <input
+              type="text"
+              dir="ltr"
+              {...register('preview_video_url')}
+              placeholder="https://cdn.kadcoda.ir/videos/preview.mp4"
+              className={inputClass}
             />
           </Field>
-        </div>
-        <div className="mt-20 grid grid-cols-1 gap-20 md:grid-cols-2">
-          <ToggleSwitch
-            checked={Boolean(watched.has_support)}
-            onChange={(v) => setValue('has_support', v)}
-            label="پشتیبانی دارد"
-            description="امکان ارسال تیکت برای دانشجویان"
-          />
-          <ToggleSwitch
-            checked={Boolean(watched.is_active)}
-            onChange={(v) => setValue('is_active', v)}
-            label="دوره فعال باشد"
-            description="در صورت غیرفعال بودن نمایش داده نمی‌شود"
-          />
         </div>
       </motion.div>
 

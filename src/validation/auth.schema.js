@@ -36,4 +36,23 @@ const registerSchema = z
     path: ['confirmPassword'],
   });
 
-export { loginSchema, mobileSchema, otpSchema, registerSchema };
+const resetPasswordSchema = z
+  .object({
+    password: z
+      .string()
+      .min(6, 'رمز عبور باید حداقل ۶ کاراکتر باشد')
+      .max(72, 'رمز عبور نباید بیشتر از ۷۲ کاراکتر باشد'),
+    confirmPassword: z.string().min(6, 'تکرار رمز عبور الزامی است'),
+  })
+  .refine((data) => data.password === data.confirmPassword, {
+    message: 'رمزهای عبور یکسان نیستند',
+    path: ['confirmPassword'],
+  });
+
+export {
+  loginSchema,
+  mobileSchema,
+  otpSchema,
+  registerSchema,
+  resetPasswordSchema,
+};

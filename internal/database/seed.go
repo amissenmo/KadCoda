@@ -16,35 +16,104 @@ import (
 const (
 	defaultAdminFullName       = "مدیر سیستم"
 	defaultTestStudentFullName = "دانشجوی تست"
+
+	devDefaultAdminMobile   = "09331516505"
+	devDefaultAdminPassword = "123456"
+
+	devDefaultStudentMobile   = "09198786505"
+	devDefaultStudentPassword = "123456"
 )
 
+type seedAccountSpec struct {
+	Mobile          string
+	Password        string
+	FullName        string
+	Role            string
+	UsedDevFallback bool
+}
+
+// resolveSeedAccounts resolves admin and test-student seed definitions from environment variables.
+// Development fallback defaults are strictly gated to APP_ENV=development.
+func resolveSeedAccounts(getenv func(string) string) []seedAccountSpec {
+	isDevEnv := strings.EqualFold(strings.TrimSpace(getenv("APP_ENV")), "development")
+	accounts := make([]seedAccountSpec, 0, 2)
+
+	adminMobile := strings.TrimSpace(getenv("ADMIN_MOBILE"))
+	adminPassword := strings.TrimSpace(getenv("ADMIN_PASSWORD"))
+	adminFullName := strings.TrimSpace(getenv("ADMIN_FULL_NAME"))
+	if adminFullName == "" {
+		adminFullName = defaultAdminFullName
+	}
+
+	if adminMobile != "" && adminPassword != "" {
+		accounts = append(accounts, seedAccountSpec{
+			Mobile:   adminMobile,
+			Password: adminPassword,
+			FullName: adminFullName,
+			Role:     models.RoleAdmin,
+		})
+	} else if isDevEnv {
+		accounts = append(accounts, seedAccountSpec{
+			Mobile:          devDefaultAdminMobile,
+			Password:        devDefaultAdminPassword,
+			FullName:        adminFullName,
+			Role:            models.RoleAdmin,
+			UsedDevFallback: true,
+		})
+	}
+
+	studentMobile := strings.TrimSpace(getenv("TEST_STUDENT_MOBILE"))
+	studentPassword := strings.TrimSpace(getenv("TEST_STUDENT_PASSWORD"))
+	studentFullName := strings.TrimSpace(getenv("TEST_STUDENT_FULL_NAME"))
+	if studentFullName == "" {
+		studentFullName = defaultTestStudentFullName
+	}
+
+	if studentMobile != "" && studentPassword != "" {
+		accounts = append(accounts, seedAccountSpec{
+			Mobile:   studentMobile,
+			Password: studentPassword,
+			FullName: studentFullName,
+			Role:     models.RoleStudent,
+		})
+	} else if isDevEnv {
+		accounts = append(accounts, seedAccountSpec{
+			Mobile:          devDefaultStudentMobile,
+			Password:        devDefaultStudentPassword,
+			FullName:        studentFullName,
+			Role:            models.RoleStudent,
+			UsedDevFallback: true,
+		})
+	}
+
+	return accounts
+}
+
 // SeedDefaultUsers idempotently seeds the initial Admin account and an optional Test Student account
-// from environment variables. Existing accounts are never overwritten or modified on restart.
+// from environment variables. Development fallback defaults only activate when APP_ENV=development.
+// Existing accounts are never overwritten or modified on restart.
 func SeedDefaultUsers(db *gorm.DB) error {
 	if db == nil {
 		return fmt.Errorf("cannot run SeedDefaultUsers on a nil gorm.DB instance")
 	}
 
-	adminMobile := strings.TrimSpace(os.Getenv("ADMIN_MOBILE"))
-	adminPassword := strings.TrimSpace(os.Getenv("ADMIN_PASSWORD"))
-	adminFullName := strings.TrimSpace(getEnv("ADMIN_FULL_NAME", defaultAdminFullName))
+	accounts := resolveSeedAccounts(os.Getenv)
+	seededAdmin := false
 
-	if adminMobile != "" && adminPassword != "" {
-		if err := seedUserIfNotExists(db, adminMobile, adminPassword, adminFullName, models.RoleAdmin); err != nil {
-			return fmt.Errorf("failed to seed admin user: %w", err)
+	for _, acc := range accounts {
+		if acc.Role == models.RoleAdmin {
+			seededAdmin = true
 		}
-	} else {
-		log.Println("Skipping default admin user seed: ADMIN_MOBILE or ADMIN_PASSWORD is not set")
+		if acc.UsedDevFallback {
+			log.Printf("[DEV SEED] WARNING: Using development fallback credentials for %s user (mobile: %s). Never use these in production.", acc.Role, acc.Mobile)
+		}
+		if err := seedUserIfNotExists(db, acc.Mobile, acc.Password, acc.FullName, acc.Role); err != nil {
+			return fmt.Errorf("failed to seed %s user: %w", acc.Role, err)
+		}
 	}
 
-	studentMobile := strings.TrimSpace(os.Getenv("TEST_STUDENT_MOBILE"))
-	studentPassword := strings.TrimSpace(os.Getenv("TEST_STUDENT_PASSWORD"))
-	studentFullName := strings.TrimSpace(getEnv("TEST_STUDENT_FULL_NAME", defaultTestStudentFullName))
-
-	if studentMobile != "" && studentPassword != "" {
-		if err := seedUserIfNotExists(db, studentMobile, studentPassword, studentFullName, models.RoleStudent); err != nil {
-			return fmt.Errorf("failed to seed test student user: %w", err)
-		}
+	if !seededAdmin {
+		log.Println("Skipping default admin user seed: ADMIN_MOBILE or ADMIN_PASSWORD is not set")
 	}
 
 	return nil
@@ -85,6 +154,83 @@ func seedUserIfNotExists(db *gorm.DB, mobile, password, fullName, role string) e
 
 	if result.RowsAffected > 0 {
 		log.Printf("Seeded default %s user (mobile: %s)", role, mobile)
+	}
+
+	return nil
+}
+
+// SeedCategories idempotently seeds starter Persian course categories across all environments
+// using ON CONFLICT (slug) DO NOTHING.
+func SeedCategories(db *gorm.DB) error {
+	if db == nil {
+		return fmt.Errorf("cannot run SeedCategories on a nil gorm.DB instance")
+	}
+
+	starterCategories := []models.Category{
+		{
+			Title:        "برنامه‌نویسی",
+			Slug:         "programming",
+			CategoryType: models.CategoryTypeCourse,
+		},
+		{
+			Title:        "هوش مصنوعی",
+			Slug:         "ai",
+			CategoryType: models.CategoryTypeCourse,
+		},
+		{
+			Title:        "توسعه وب",
+			Slug:         "web-development",
+			CategoryType: models.CategoryTypeCourse,
+		},
+		{
+			Title:        "پایگاه داده",
+			Slug:         "database",
+			CategoryType: models.CategoryTypeCourse,
+		},
+		{
+			Title:        "دواپس و امنیت",
+			Slug:         "devops-security",
+			CategoryType: models.CategoryTypeCourse,
+		},
+		{
+			Title:        "مقالات برنامه‌نویسی",
+			Slug:         "article-programming",
+			CategoryType: models.CategoryTypeArticle,
+		},
+		{
+			Title:        "هوش مصنوعی و دیتا",
+			Slug:         "article-ai",
+			CategoryType: models.CategoryTypeArticle,
+		},
+		{
+			Title:        "مهندسی نرم‌افزار",
+			Slug:         "article-software-engineering",
+			CategoryType: models.CategoryTypeArticle,
+		},
+		{
+			Title:        "مسیر شغلی و یادگیری",
+			Slug:         "article-career",
+			CategoryType: models.CategoryTypeArticle,
+		},
+		{
+			Title:        "اخبار فناوری",
+			Slug:         "article-tech-news",
+			CategoryType: models.CategoryTypeArticle,
+		},
+	}
+
+	for i := range starterCategories {
+		cat := starterCategories[i]
+		result := db.Clauses(clause.OnConflict{
+			Columns:   []clause.Column{{Name: "slug"}},
+			DoNothing: true,
+		}).Create(&cat)
+		if result.Error != nil {
+			return fmt.Errorf("failed to seed category %s: %w", cat.Slug, result.Error)
+		}
+		if result.RowsAffected > 0 {
+			log.Printf("Seeded default %s category: %s (%s)", cat.CategoryType, cat.Title, cat.Slug)
+		}
 	}
 
 	return nil

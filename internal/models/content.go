@@ -36,14 +36,17 @@ func (Article) TableName() string {
 
 // Certificate represents a verifiable course completion credential issued to a student.
 type Certificate struct {
-	ID               uuid.UUID `gorm:"type:uuid;default:gen_random_uuid();primaryKey;column:id" json:"id"`
-	UserID           uuid.UUID `gorm:"column:user_id;type:uuid;not null;index:idx_certificates_user_id" json:"user_id"`
-	CourseID         uuid.UUID `gorm:"column:course_id;type:uuid;not null;index:idx_certificates_course_id" json:"course_id"`
-	CredentialID     string    `gorm:"column:credential_id;type:varchar(100);uniqueIndex:idx_certificates_credential_id;not null" json:"credential_id"`
-	IssueDate        time.Time `gorm:"column:issue_date;type:timestamptz;not null" json:"issue_date"`
-	PDFURL           string    `gorm:"column:pdf_url;type:varchar(500)" json:"pdf_url,omitempty"`
-	VerificationHash string    `gorm:"column:verification_hash;type:varchar(255);uniqueIndex:idx_certificates_verification_hash;not null" json:"verification_hash"`
-	CreatedAt        time.Time `gorm:"column:created_at;type:timestamptz;autoCreateTime;not null" json:"created_at"`
+	ID               uuid.UUID      `gorm:"type:uuid;default:gen_random_uuid();primaryKey;column:id" json:"id"`
+	UserID           uuid.UUID      `gorm:"column:user_id;type:uuid;not null;uniqueIndex:idx_certificates_user_course;index:idx_certificates_user_id" json:"user_id"`
+	CourseID         uuid.UUID      `gorm:"column:course_id;type:uuid;not null;uniqueIndex:idx_certificates_user_course;index:idx_certificates_course_id" json:"course_id"`
+	CredentialID     string         `gorm:"column:credential_id;type:varchar(100);uniqueIndex:idx_certificates_credential_id;not null" json:"credential_id"`
+	IssueDate        time.Time      `gorm:"column:issue_date;type:timestamptz;not null" json:"issue_date"`
+	Grade            *string        `gorm:"column:grade;type:varchar(64)" json:"grade,omitempty"`
+	Signatures       datatypes.JSON `gorm:"column:signatures;type:jsonb;default:'[]'" json:"signatures"`
+	PDFURL           string         `gorm:"column:pdf_url;type:varchar(500)" json:"pdf_url,omitempty"`
+	VerificationHash string         `gorm:"column:verification_hash;type:varchar(255);uniqueIndex:idx_certificates_verification_hash;not null" json:"verification_hash"`
+	CreatedAt        time.Time      `gorm:"column:created_at;type:timestamptz;autoCreateTime;not null" json:"created_at"`
+	UpdatedAt        time.Time      `gorm:"column:updated_at;type:timestamptz;autoUpdateTime;not null" json:"updated_at"`
 
 	// Associations
 	User   *User   `gorm:"foreignKey:UserID;references:ID;constraint:OnUpdate:CASCADE,OnDelete:CASCADE;" json:"user,omitempty"`

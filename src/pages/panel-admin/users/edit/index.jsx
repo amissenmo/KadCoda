@@ -17,7 +17,7 @@ import UserSettingsForm from './UserSettingsForm';
 
 const roleOptions = [
   { value: 'student', label: 'دانشجو' },
-  { value: 'teacher', label: 'مدرس' },
+  { value: 'instructor', label: 'مدرس' },
   { value: 'admin', label: 'مدیر' },
 ];
 
@@ -38,28 +38,37 @@ function PanelAdminUserEdit() {
     queryFn: () => listUsers(),
   });
 
-  const rawUsers = Array.isArray(usersData)
-    ? usersData
-    : Array.isArray(usersData?.data)
-      ? usersData.data
-      : Array.isArray(usersData?.users)
-        ? usersData.users
-        : [];
+  const rawUsers = Array.isArray(usersData?.items)
+    ? usersData.items
+    : Array.isArray(usersData)
+      ? usersData
+      : Array.isArray(usersData?.data)
+        ? usersData.data
+        : Array.isArray(usersData?.users)
+          ? usersData.users
+          : [];
 
   const targetUser =
     rawUsers.find((u) => String(u.id) === String(userId)) || rawUsers[0] || {};
 
   const fullName =
+    targetUser.full_name ||
     `${targetUser.first_name || ''} ${targetUser.last_name || ''}`.trim() ||
     targetUser.name ||
     'کاربر کدکدا';
 
+  const normalizedRole =
+    targetUser.role === 'teacher' ? 'instructor' : targetUser.role || 'student';
+
   const headerUser = {
     id: targetUser.id || userId || '—',
     name: fullName,
-    email: targetUser.email || '',
-    mobile: targetUser.mobile || '09123456789',
-    role: targetUser.role || 'student',
+    english_name: targetUser.english_name || '',
+    national_code: targetUser.national_code || '',
+    gender: targetUser.gender || '',
+    email: targetUser.rawEmail ?? targetUser.email ?? '',
+    mobile: targetUser.rawMobile || targetUser.mobile || '09123456789',
+    role: normalizedRole,
     status: targetUser.status || 'active',
     bio: targetUser.bio || '',
     avatar: fullName.charAt(0) || 'ک',
@@ -75,10 +84,18 @@ function PanelAdminUserEdit() {
     has_support_access: targetUser.has_support_access ?? true,
   };
 
-  const { control, setValue, handleSubmit } = useForm({
+  const {
+    control,
+    setValue,
+    handleSubmit,
+    formState: { errors },
+  } = useForm({
     resolver: zodResolver(adminUserEditSchema),
     values: {
       name: headerUser.name,
+      english_name: headerUser.english_name,
+      national_code: headerUser.national_code,
+      gender: headerUser.gender,
       email: headerUser.email,
       mobile: headerUser.mobile,
       role: headerUser.role,
@@ -96,6 +113,9 @@ function PanelAdminUserEdit() {
 
   const formAdapter = {
     name: watchedValues.name || '',
+    english_name: watchedValues.english_name || '',
+    national_code: watchedValues.national_code || '',
+    gender: watchedValues.gender || '',
     email: watchedValues.email || '',
     mobile: watchedValues.mobile || '',
     role: watchedValues.role || 'student',
@@ -134,15 +154,18 @@ function PanelAdminUserEdit() {
 
   const updateMutation = useMutation({
     mutationFn: (data) => {
-      const nameParts = data.name.trim().split(/\s+/);
-      const firstName = nameParts[0] || '';
-      const lastName = nameParts.slice(1).join(' ') || '';
       const payload = {
-        first_name: firstName,
-        last_name: lastName,
-        email: data.email || undefined,
+        full_name: data.name.trim(),
+        english_name: data.english_name ?? '',
+        national_code: data.national_code ?? '',
+        gender: data.gender ?? '',
+        email: data.email ?? '',
         mobile: data.mobile,
         role: data.role,
+        status: data.status,
+        bio: data.bio ?? '',
+        is_verified: data.is_verified,
+        has_support_access: data.has_support_access,
       };
       if (data.password) {
         payload.password = data.password;
@@ -155,7 +178,12 @@ function PanelAdminUserEdit() {
       navigate('/panel-admin/users');
     },
     onError: (err) => {
-      toast.error(err?.message || 'خطا در بروزرسانی اطلاعات کاربر.');
+      const msg =
+        err?.response?.data?.detail ||
+        err?.response?.data?.message ||
+        err?.message ||
+        'خطا در بروزرسانی اطلاعات کاربر.';
+      toast.error(msg);
     },
   });
 
@@ -176,6 +204,7 @@ function PanelAdminUserEdit() {
         form={formAdapter}
         setForm={setFormAdapter}
         roleOptions={roleOptions}
+        errors={errors}
       />
 
       <UserSecurityForm

@@ -1,24 +1,48 @@
-import { useEffect, useRef, useState } from 'react';
+import { useState } from 'react';
+
+import { useMutation } from '@tanstack/react-query';
+import { toast } from 'sonner';
+
+import { extractPublicApiError, submitContact } from '../../services/publicApi';
+
+const INITIAL_FORM = {
+  name: '',
+  email: '',
+  contact_info: '',
+  message: '',
+};
+
+const EMAIL_PATTERN = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
 
 function ContactForm() {
-  const [formState, setFormState] = useState({
-    name: '',
-    email: '',
-    message: '',
-  });
+  const [formState, setFormState] = useState(INITIAL_FORM);
+  const [fieldError, setFieldError] = useState('');
   const [submitted, setSubmitted] = useState(false);
-  const timeoutRef = useRef(null);
 
-  useEffect(() => {
-    return () => {
-      if (timeoutRef.current) {
-        clearTimeout(timeoutRef.current);
-      }
-    };
-  }, []);
+  const contactMutation = useMutation({
+    mutationFn: submitContact,
+    onSuccess: (data) => {
+      setSubmitted(true);
+      setFieldError('');
+      setFormState(INITIAL_FORM);
+      toast.success(
+        data?.message ||
+          'پیام شما با موفقیت ثبت شد. به زودی با شما تماس خواهیم گرفت.',
+      );
+    },
+    onError: (error) => {
+      const msg = extractPublicApiError(
+        error,
+        'خطا در ارسال پیام. لطفاً دقایقی دیگر مجدداً تلاش کنید.',
+      );
+      setFieldError(msg);
+      toast.error(msg);
+    },
+  });
 
   const handleChange = (e) => {
     const { name, value } = e.target;
+    setFieldError('');
     setFormState((prev) => ({
       ...prev,
       [name]: value,
@@ -28,18 +52,45 @@ function ContactForm() {
   const handleSubmit = (e) => {
     e.preventDefault();
 
-    if (
-      formState.name.trim() &&
-      formState.email.trim() &&
-      formState.message.trim()
-    ) {
-      setSubmitted(true);
+    const name = formState.name.trim();
+    const email = formState.email.trim();
+    const contactInfo = formState.contact_info.trim();
+    const message = formState.message.trim();
 
-      timeoutRef.current = setTimeout(() => {
-        setSubmitted(false);
-        setFormState({ name: '', email: '', message: '' });
-      }, 3500);
+    if (name.length < 2 || name.length > 150) {
+      const msg = 'نام و نام خانوادگی باید بین ۲ تا ۱۵۰ کاراکتر باشد.';
+      setFieldError(msg);
+      toast.error(msg);
+      return;
     }
+
+    if (!EMAIL_PATTERN.test(email)) {
+      const msg = 'لطفاً یک آدرس ایمیل معتبر وارد کنید.';
+      setFieldError(msg);
+      toast.error(msg);
+      return;
+    }
+
+    if (contactInfo.length > 150) {
+      const msg = 'شماره تماس یا راه ارتباطی نباید بیشتر از ۱۵۰ کاراکتر باشد.';
+      setFieldError(msg);
+      toast.error(msg);
+      return;
+    }
+
+    if (message.length < 10 || message.length > 3000) {
+      const msg = 'متن پیام باید حداقل ۱۰ و حداکثر ۳۰۰۰ کاراکتر باشد.';
+      setFieldError(msg);
+      toast.error(msg);
+      return;
+    }
+
+    contactMutation.mutate({
+      name,
+      email,
+      contact_info: contactInfo,
+      message,
+    });
   };
 
   return (
@@ -78,6 +129,14 @@ function ContactForm() {
           <p className="text-center text-xs text-gray-500 md:text-sm">
             همکاران ما در کدکدا به‌زودی با شما تماس خواهند گرفت.
           </p>
+
+          <button
+            type="button"
+            onClick={() => setSubmitted(false)}
+            className="text-primary-600 hover:text-primary-800 mt-8 cursor-pointer text-xs font-semibold underline sm:text-sm"
+          >
+            ارسال پیام جدید
+          </button>
         </div>
       ) : (
         <form onSubmit={handleSubmit} className="space-y-18">
@@ -91,23 +150,40 @@ function ContactForm() {
               placeholder="مثال: علی محمدی"
               value={formState.name}
               onChange={handleChange}
-              className="bg-primary-50 text-primary-900 focus:ring-primary-300 w-full rounded-xl px-16 py-12 text-right text-xs outline-none placeholder:text-xs placeholder:text-gray-600 focus:ring-2 sm:text-sm placeholder:sm:text-sm"
+              disabled={contactMutation.isPending}
+              className="bg-primary-50 text-primary-900 focus:ring-primary-300 w-full rounded-xl px-16 py-12 text-right text-xs outline-none placeholder:text-xs placeholder:text-gray-600 focus:ring-2 disabled:opacity-60 sm:text-sm placeholder:sm:text-sm"
               required
             />
           </div>
 
           <div>
             <label className="mb-8 block text-xs font-bold text-gray-700 sm:text-sm">
-              ایمیل یا شماره موبایل
+              ایمیل
+            </label>
+            <input
+              type="email"
+              name="email"
+              placeholder="مثال: email@example.com"
+              value={formState.email}
+              onChange={handleChange}
+              disabled={contactMutation.isPending}
+              className="bg-primary-50 text-primary-900 focus:ring-primary-300 w-full rounded-xl px-16 py-12 text-right text-xs outline-none placeholder:text-xs placeholder:text-gray-600 focus:ring-2 disabled:opacity-60 sm:text-sm placeholder:sm:text-sm"
+              required
+            />
+          </div>
+
+          <div>
+            <label className="mb-8 block text-xs font-bold text-gray-700 sm:text-sm">
+              شماره تماس یا راه ارتباطی (اختیاری)
             </label>
             <input
               type="text"
-              name="email"
-              placeholder="مثال: 09123456789 یا email@example.com"
-              value={formState.email}
+              name="contact_info"
+              placeholder="مثال: 09123456789"
+              value={formState.contact_info}
               onChange={handleChange}
-              className="bg-primary-50 text-primary-900 focus:ring-primary-300 w-full rounded-xl px-16 py-12 text-right text-xs outline-none placeholder:text-xs placeholder:text-gray-600 focus:ring-2 sm:text-sm placeholder:sm:text-sm"
-              required
+              disabled={contactMutation.isPending}
+              className="bg-primary-50 text-primary-900 focus:ring-primary-300 w-full rounded-xl px-16 py-12 text-right text-xs outline-none placeholder:text-xs placeholder:text-gray-600 focus:ring-2 disabled:opacity-60 sm:text-sm placeholder:sm:text-sm"
             />
           </div>
 
@@ -117,19 +193,25 @@ function ContactForm() {
             </label>
             <textarea
               name="message"
-              placeholder="پیام یا سوال خود را اینجا بنویسید..."
+              placeholder="پیام یا سوال خود را اینجا بنویسید (حداقل ۱۰ کاراکتر)..."
               value={formState.message}
               onChange={handleChange}
-              className="bg-primary-50 focus:ring-primary-900 text-primary-900 border-primary-600 w-full resize-none rounded-xl border px-16 py-36 text-right text-xs outline-none placeholder:text-xs placeholder:text-gray-600 focus:ring-2 sm:text-sm placeholder:sm:text-sm"
+              disabled={contactMutation.isPending}
+              className="bg-primary-50 focus:ring-primary-900 text-primary-900 border-primary-600 w-full resize-none rounded-xl border px-16 py-36 text-right text-xs outline-none placeholder:text-xs placeholder:text-gray-600 focus:ring-2 disabled:opacity-60 sm:text-sm placeholder:sm:text-sm"
               required
             />
           </div>
 
+          {fieldError && (
+            <p className="text-error-600 text-xs font-medium">{fieldError}</p>
+          )}
+
           <button
             type="submit"
-            className="bg-primary-600 hover:bg-primary-500 mt-12 flex h-44 w-full cursor-pointer items-center justify-center rounded-[10px] text-xs font-semibold text-white shadow-md transition-all duration-200 hover:shadow-lg active:scale-[0.99] sm:h-50 sm:text-sm md:text-base"
+            disabled={contactMutation.isPending}
+            className="bg-primary-600 hover:bg-primary-500 mt-12 flex h-44 w-full cursor-pointer items-center justify-center rounded-[10px] text-xs font-semibold text-white shadow-md transition-all duration-200 hover:shadow-lg active:scale-[0.99] disabled:cursor-not-allowed disabled:opacity-60 sm:h-50 sm:text-sm md:text-base"
           >
-            ارسال پیام
+            {contactMutation.isPending ? 'در حال ارسال...' : 'ارسال پیام'}
           </button>
         </form>
       )}

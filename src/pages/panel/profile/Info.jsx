@@ -69,6 +69,9 @@ function Info() {
     resolver: zodResolver(profileInfoSchema),
     defaultValues: {
       full_name: currentUser?.full_name || '',
+      english_name: currentUser?.english_name || '',
+      national_code: currentUser?.national_code || '',
+      gender: currentUser?.gender || '',
       email: currentUser?.email || '',
       bio: currentUser?.bio || '',
       avatar_url: currentUser?.avatar_url || '',
@@ -79,6 +82,9 @@ function Info() {
     if (!currentUser) return;
     reset({
       full_name: currentUser.full_name || '',
+      english_name: currentUser.english_name || '',
+      national_code: currentUser.national_code || '',
+      gender: currentUser.gender || '',
       email: currentUser.email || '',
       bio: currentUser.bio || '',
       avatar_url: currentUser.avatar_url || '',
@@ -168,6 +174,82 @@ function Info() {
             )}
           </motion.div>
         </div>
+
+        <motion.div
+          variants={fieldContainer}
+          className="mt-21 grid grid-cols-1 gap-21 sm:grid-cols-3"
+        >
+          <motion.div variants={fieldContainer} className="flex flex-col gap-6">
+            <motion.p
+              variants={textDrop}
+              className="text-[11px] font-bold text-[#8A96B0]"
+            >
+              نام انگلیسی برای گواهی‌نامه (اختیاری)
+            </motion.p>
+            <motion.input
+              variants={textDrop}
+              type="text"
+              dir="ltr"
+              maxLength={120}
+              {...register('english_name')}
+              placeholder="e.g. Ali Mohammadi"
+              className="rounded-xl px-16 py-10 text-sm text-[#1C2B4A] shadow-[inset_-2px_-2px_5px_0px_#FFFFFFD9,_inset_3px_3px_7px_0px_#A3B1C680] placeholder:text-[#1C2B4A80]"
+            />
+            {errors.english_name && (
+              <span className="text-[11px] font-medium text-red-500">
+                {errors.english_name.message}
+              </span>
+            )}
+          </motion.div>
+
+          <motion.div variants={fieldContainer} className="flex flex-col gap-6">
+            <motion.p
+              variants={textDrop}
+              className="text-[11px] font-bold text-[#8A96B0]"
+            >
+              کد ملی (۱۰ رقم - اختیاری)
+            </motion.p>
+            <motion.input
+              variants={textDrop}
+              type="text"
+              dir="ltr"
+              inputMode="numeric"
+              maxLength={10}
+              {...register('national_code')}
+              placeholder="0012345678"
+              className="rounded-xl px-16 py-10 text-sm text-[#1C2B4A] shadow-[inset_-2px_-2px_5px_0px_#FFFFFFD9,_inset_3px_3px_7px_0px_#A3B1C680] placeholder:text-[#1C2B4A80]"
+            />
+            {errors.national_code && (
+              <span className="text-[11px] font-medium text-red-500">
+                {errors.national_code.message}
+              </span>
+            )}
+          </motion.div>
+
+          <motion.div variants={fieldContainer} className="flex flex-col gap-6">
+            <motion.p
+              variants={textDrop}
+              className="text-[11px] font-bold text-[#8A96B0]"
+            >
+              جنسیت (اختیاری)
+            </motion.p>
+            <motion.select
+              variants={textDrop}
+              {...register('gender')}
+              className="rounded-xl bg-[#EDF1F8] px-16 py-10 text-sm text-[#1C2B4A] shadow-[inset_-2px_-2px_5px_0px_#FFFFFFD9,_inset_3px_3px_7px_0px_#A3B1C680] outline-none"
+            >
+              <option value="">انتخاب نشده</option>
+              <option value="male">آقا</option>
+              <option value="female">خانم</option>
+              <option value="other">سایر</option>
+            </motion.select>
+            {errors.gender && (
+              <span className="text-[11px] font-medium text-red-500">
+                {errors.gender.message}
+              </span>
+            )}
+          </motion.div>
+        </motion.div>
 
         <motion.div
           variants={fieldContainer}

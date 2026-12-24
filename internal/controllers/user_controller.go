@@ -1,7 +1,9 @@
 package controllers
 
 import (
+	"encoding/json"
 	"errors"
+	"io"
 	"net/http"
 
 	"github.com/gin-gonic/gin"
@@ -120,6 +122,22 @@ func (ctrl *UserController) UpdateProfile(c *gin.Context) {
 				"Email Already in Use",
 				"این آدرس ایمیل قبلاً توسط کاربر دیگری ثبت شده است.",
 			)
+		case errors.Is(err, services.ErrInvalidNationalCode):
+			httputil.AbortWithProblem(
+				c,
+				http.StatusBadRequest,
+				"https://kadcoda.ir/probs/invalid-national-code",
+				"Invalid National Code",
+				"کد ملی باید دقیقاً ۱۰ رقم انگلیسی باشد.",
+			)
+		case errors.Is(err, services.ErrInvalidGender):
+			httputil.AbortWithProblem(
+				c,
+				http.StatusBadRequest,
+				"https://kadcoda.ir/probs/invalid-gender",
+				"Invalid Gender",
+				"مقدار جنسیت باید یکی از male، female یا other باشد.",
+			)
 		default:
 			httputil.AbortWithProblem(
 				c,
@@ -189,5 +207,99 @@ func (ctrl *UserController) ChangePassword(c *gin.Context) {
 
 	c.JSON(http.StatusOK, gin.H{
 		"message": "رمز عبور شما با موفقیت تغییر یافت",
+	})
+}
+
+// GetNotificationPreferences handles GET /api/v1/user/notifications/preferences
+func (ctrl *UserController) GetNotificationPreferences(c *gin.Context) {
+	userID, ok := extractAuthenticatedUserUUID(c)
+	if !ok {
+		return
+	}
+
+	prefs, err := ctrl.userService.GetNotificationPreferences(c.Request.Context(), userID)
+	if err != nil {
+		if errors.Is(err, services.ErrUserNotFound) {
+			httputil.AbortWithProblem(
+				c,
+				http.StatusNotFound,
+				"https://kadcoda.ir/probs/user-not-found",
+				"User Not Found",
+				"کاربر مورد نظر یافت نشد.",
+			)
+			return
+		}
+		httputil.AbortWithProblem(
+			c,
+			http.StatusInternalServerError,
+			"https://kadcoda.ir/probs/internal-server-error",
+			"Failed to Load Notification Preferences",
+			"خطا در دریافت تنظیمات اعلان‌ها.",
+		)
+		return
+	}
+
+	c.JSON(http.StatusOK, gin.H{
+		"preferences": prefs,
+	})
+}
+
+// UpdateNotificationPreferences handles PUT /api/v1/user/notifications/preferences
+func (ctrl *UserController) UpdateNotificationPreferences(c *gin.Context) {
+	userID, ok := extractAuthenticatedUserUUID(c)
+	if !ok {
+		return
+	}
+
+	var req dto.UpdateNotificationPreferencesRequest
+	dec := json.NewDecoder(io.LimitReader(c.Request.Body, 4096))
+	dec.DisallowUnknownFields()
+	if err := dec.Decode(&req); err != nil {
+		httputil.AbortWithProblem(
+			c,
+			http.StatusBadRequest,
+			"https://kadcoda.ir/probs/invalid-request",
+			"Invalid Notification Preferences Payload",
+			"لطفاً تنها کلیدهای معتبر تنظیمات اعلان‌ها را با مقادیر بولی ارسال کنید.",
+		)
+		return
+	}
+
+	if req.EmailNotifications == nil && req.SmsNotifications == nil && req.CourseUpdates == nil {
+		httputil.AbortWithProblem(
+			c,
+			http.StatusBadRequest,
+			"https://kadcoda.ir/probs/invalid-request",
+			"Empty Notification Preferences Payload",
+			"حداقل یک گزینه تنظیمات اعلان باید ارسال شود.",
+		)
+		return
+	}
+
+	prefs, err := ctrl.userService.UpdateNotificationPreferences(c.Request.Context(), userID, req)
+	if err != nil {
+		if errors.Is(err, services.ErrUserNotFound) {
+			httputil.AbortWithProblem(
+				c,
+				http.StatusNotFound,
+				"https://kadcoda.ir/probs/user-not-found",
+				"User Not Found",
+				"کاربر مورد نظر یافت نشد.",
+			)
+			return
+		}
+		httputil.AbortWithProblem(
+			c,
+			http.StatusInternalServerError,
+			"https://kadcoda.ir/probs/internal-server-error",
+			"Notification Preferences Update Failed",
+			"خطا در ذخیره تنظیمات اعلان‌ها.",
+		)
+		return
+	}
+
+	c.JSON(http.StatusOK, gin.H{
+		"message":     "تنظیمات اعلان‌ها با موفقیت ذخیره شد.",
+		"preferences": prefs,
 	})
 }

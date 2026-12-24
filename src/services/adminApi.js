@@ -1,3 +1,4 @@
+import { normalizeNationalCode } from '../lib/utils';
 import apiClient from './apiClient';
 import { enToFaDigits, formatToman } from './courseApi';
 
@@ -54,6 +55,9 @@ const normalizeAdminUser = (raw) => {
     id: raw.id,
     name,
     full_name: name,
+    english_name: raw.english_name || '',
+    national_code: raw.national_code || '',
+    gender: raw.gender || '',
     email: raw.email || '—',
     rawEmail: raw.email || '',
     role: roleVal,
@@ -90,6 +94,11 @@ const listUsers = async (params = {}) => {
   };
 };
 
+const getInstructors = async () => {
+  const result = await listUsers({ role: 'instructor', limit: 100 });
+  return result.items;
+};
+
 const updateUser = async (id, data) => {
   const payload = {
     full_name: data.full_name ?? data.name,
@@ -101,6 +110,15 @@ const updateUser = async (id, data) => {
     is_verified: data.is_verified,
     has_support_access: data.has_support_access,
   };
+  if (data.english_name !== undefined) {
+    payload.english_name = String(data.english_name || '').trim();
+  }
+  if (data.national_code !== undefined) {
+    payload.national_code = normalizeNationalCode(data.national_code);
+  }
+  if (data.gender !== undefined) {
+    payload.gender = String(data.gender || '').trim();
+  }
   if (data.password?.trim()) {
     payload.password = data.password.trim();
   }
@@ -235,15 +253,10 @@ const createDiscount = async (data) => {
     code: String(data.code || '')
       .trim()
       .toUpperCase(),
-    percent: Math.min(
-      100,
-      Math.max(1, Number(data.percent ?? data.amount ?? 10)),
-    ),
-    max_discount_amount: Number(
-      data.max_discount_amount ?? data.max_discount ?? 0,
-    ),
-    max_uses: Number(data.max_uses ?? data.usage_limit ?? 0),
-    expires_at: data.expires_at || data.end_date || '',
+    percent: Math.min(100, Math.max(1, Number(data.percent) || 1)),
+    max_discount_amount: Math.max(0, Number(data.max_discount_amount) || 0),
+    max_uses: Math.max(0, Number(data.max_uses) || 0),
+    expires_at: String(data.expires_at || '').trim(),
     is_active: Boolean(data.is_active ?? true),
   };
   const response = await apiClient.post('/admin/discounts', payload);
@@ -254,6 +267,7 @@ export {
   createDiscount,
   formatPersianDate,
   getFinancialReport,
+  getInstructors,
   getPlatformMetrics,
   listDiscounts,
   listTransactions,

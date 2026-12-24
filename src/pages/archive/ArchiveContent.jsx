@@ -15,11 +15,11 @@ export default function ArchiveContent() {
   const { data, isLoading, isError } = useQuery({
     queryKey: [
       'courses',
-      { type: 'offline', sort: sortBy, search: searchQuery, limit },
+      { type: 'online', sort: sortBy, search: searchQuery, limit },
     ],
     queryFn: () =>
       getCourses({
-        type: 'offline',
+        type: 'online',
         sort: sortBy,
         search: searchQuery || undefined,
         limit,

@@ -1,22 +1,26 @@
 import { useState } from 'react';
 
+import { zodResolver } from '@hookform/resolvers/zod';
+import { useMutation } from '@tanstack/react-query';
 import { AnimatePresence, motion } from 'framer-motion';
+import { Controller, useForm, useWatch } from 'react-hook-form';
 import { Link, useNavigate } from 'react-router';
+import { toast } from 'sonner';
 
-import { inputClass, TEST_OTP } from '../../components/common/constants';
+import { inputClass } from '../../components/common/constants';
 import OtpInput from '../../components/common/OtpInput';
 import PasswordInput from '../../components/common/PasswordInput';
 import ResendButton from '../../components/common/ResendButton';
-import {
-  isValidMobile,
-  isValidOtp,
-  isValidPassword,
-  passwordsMatch,
-} from '../../components/common/validation';
 import Field from '../../components/ui/Field';
 import PrimaryButton from '../../components/ui/PrimaryButton';
 import StepIndicator from '../../components/ui/StepIndicator';
 import { useCountdown } from '../../hooks/useCountdown';
+import { resetPassword, sendOtp, verifyOtp } from '../../services/authApi';
+import {
+  mobileSchema,
+  otpSchema,
+  resetPasswordSchema,
+} from '../../validation/auth.schema';
 
 const STEPS = [
   { num: 1, label: 'شماره موبایل' },
@@ -24,78 +28,125 @@ const STEPS = [
   { num: 3, label: 'رمز جدید' },
 ];
 
+const getErrorMessage = (err, fallback) => {
+  if (err?.response?.status === 429) {
+    return 'تعداد درخواست‌ها بیش از حد مجاز است. لطفاً کمی صبر کنید و دوباره تلاش کنید.';
+  }
+  return (
+    err?.response?.data?.detail || err?.response?.data?.message || fallback
+  );
+};
+
 export default function ForgotPasswordPage() {
   const navigate = useNavigate();
   const [step, setStep] = useState(1);
   const [mobile, setMobile] = useState('');
-  const [otp, setOtp] = useState('');
-  const [passwords, setPasswords] = useState({ password: '', confirm: '' });
-  const [error, setError] = useState('');
-  const [submitting, setSubmitting] = useState(false);
+  const [verifiedProof, setVerifiedProof] = useState('');
   const [countdown, setCountdown] = useCountdown(0);
 
-  const mobileValid = isValidMobile(mobile);
-  const otpValid = isValidOtp(otp);
-  const passwordValid = isValidPassword(passwords.password);
-  const passwordsEqual = passwordsMatch(passwords);
+  const mobileForm = useForm({
+    resolver: zodResolver(mobileSchema),
+    defaultValues: { mobile: '' },
+  });
 
-  const handleSendOtp = (e) => {
-    e.preventDefault();
-    if (!mobileValid) {
-      setError('شماره موبایل معتبر نیست (مثال: 09123456789)');
-      return;
-    }
-    setError('');
-    setSubmitting(true);
-    setTimeout(() => {
-      setSubmitting(false);
+  const otpForm = useForm({
+    resolver: zodResolver(otpSchema),
+    defaultValues: { code: '' },
+  });
+
+  const passwordForm = useForm({
+    resolver: zodResolver(resetPasswordSchema),
+    defaultValues: { password: '', confirmPassword: '' },
+  });
+
+  const sendOtpMutation = useMutation({
+    mutationFn: (targetMobile) => sendOtp(targetMobile, 'reset_password'),
+    onSuccess: (data, targetMobile) => {
+      setMobile(targetMobile);
       setStep(2);
-      setCountdown(60);
-    }, 800);
+      setCountdown(data?.cooldown_seconds || 60);
+      toast.success(data?.message || 'کد بازیابی ارسال شد');
+    },
+    onError: (err) => {
+      const msg = getErrorMessage(err, 'خطا در ارسال کد بازیابی');
+      if (step === 1) {
+        mobileForm.setError('mobile', { type: 'server', message: msg });
+      } else {
+        otpForm.setError('code', { type: 'server', message: msg });
+      }
+      toast.error(msg);
+    },
+  });
+
+  const verifyOtpMutation = useMutation({
+    mutationFn: ({ targetMobile, code }) => verifyOtp(targetMobile, code),
+    onSuccess: (data) => {
+      setVerifiedProof(data?.verified_proof || '');
+      setStep(3);
+      toast.success(data?.message || 'شماره موبایل با موفقیت تأیید شد');
+    },
+    onError: (err) => {
+      const msg = getErrorMessage(
+        err,
+        'کد وارد شده صحیح نیست یا منقضی شده است',
+      );
+      otpForm.setError('code', { type: 'server', message: msg });
+      toast.error(msg);
+    },
+  });
+
+  const resetPasswordMutation = useMutation({
+    mutationFn: ({ targetMobile, proof, newPassword }) =>
+      resetPassword({
+        mobile: targetMobile,
+        verified_proof: proof,
+        new_password: newPassword,
+      }),
+    onSuccess: (data) => {
+      toast.success(data?.message || 'رمز عبور شما با موفقیت تغییر یافت');
+      navigate('/login', { replace: true });
+    },
+    onError: (err) => {
+      const msg = getErrorMessage(
+        err,
+        'خطا در تغییر رمز عبور. لطفاً دوباره تلاش کنید',
+      );
+      passwordForm.setError('root', { type: 'server', message: msg });
+      toast.error(msg);
+    },
+  });
+
+  const handleStep1Submit = (values) => {
+    sendOtpMutation.mutate(values.mobile);
   };
 
   const handleResendOtp = () => {
-    if (countdown > 0) return;
-    setOtp('');
-    setError('');
-    setCountdown(60);
+    if (countdown > 0 || !mobile || sendOtpMutation.isPending) return;
+    otpForm.reset({ code: '' });
+    sendOtpMutation.mutate(mobile);
   };
 
-  const handleVerifyOtp = (e) => {
-    e.preventDefault();
-    if (!otpValid) {
-      setError('کد ۶ رقمی را وارد کنید');
-      return;
-    }
-    if (otp !== TEST_OTP) {
-      setError('کد وارد شده صحیح نیست');
-      return;
-    }
-    setError('');
-    setSubmitting(true);
-    setTimeout(() => {
-      setSubmitting(false);
-      setStep(3);
-    }, 700);
+  const handleStep2Submit = (values) => {
+    verifyOtpMutation.mutate({ targetMobile: mobile, code: values.code });
   };
 
-  const handleSubmitPassword = (e) => {
-    e.preventDefault();
-    if (!passwordValid) {
-      setError('رمز عبور باید حداقل ۶ کاراکتر باشد');
+  const handleStep3Submit = (values) => {
+    if (!verifiedProof) {
+      const msg =
+        'جلسه تأیید شماره موبایل منقضی شده است. لطفاً دوباره کد تأیید دریافت کنید.';
+      passwordForm.setError('root', { type: 'server', message: msg });
+      toast.error(msg);
       return;
     }
-    if (!passwordsEqual) {
-      setError('رمزهای عبور یکسان نیستند');
-      return;
-    }
-    setError('');
-    setSubmitting(true);
-    setTimeout(() => {
-      setSubmitting(false);
-      navigate('/login');
-    }, 1000);
+
+    resetPasswordMutation.mutate({
+      targetMobile: mobile,
+      proof: verifiedProof,
+      newPassword: values.password,
+    });
   };
+
+  const currentOtpValue = useWatch({ control: otpForm.control, name: 'code' });
 
   return (
     <section className="relative flex min-h-screen w-full items-center justify-center overflow-hidden bg-[#E8EDF5] px-16 py-40">
@@ -161,36 +212,44 @@ export default function ForgotPasswordPage() {
               {step === 1 && (
                 <motion.form
                   key="step1"
-                  onSubmit={handleSendOtp}
+                  onSubmit={mobileForm.handleSubmit(handleStep1Submit)}
                   initial={{ opacity: 0, x: 30 }}
                   animate={{ opacity: 1, x: 0 }}
                   exit={{ opacity: 0, x: -30 }}
                   transition={{ duration: 0.25, ease: 'easeOut' }}
                   className="flex flex-col gap-20"
+                  noValidate
                 >
                   <Field
                     label="شماره موبایل"
                     hint="کد بازیابی به این شماره ارسال می‌شود"
-                    error={error}
+                    error={mobileForm.formState.errors.mobile?.message}
                   >
-                    <input
-                      type="tel"
-                      dir="ltr"
-                      value={mobile}
-                      onChange={(e) => {
-                        setMobile(
-                          e.target.value.replace(/\D/g, '').slice(0, 11),
-                        );
-                        setError('');
-                      }}
-                      placeholder="09123456789"
-                      className={inputClass}
-                      autoFocus
+                    <Controller
+                      name="mobile"
+                      control={mobileForm.control}
+                      render={({ field }) => (
+                        <input
+                          type="tel"
+                          dir="ltr"
+                          value={field.value}
+                          onChange={(e) => {
+                            const sanitized = e.target.value
+                              .replace(/\D/g, '')
+                              .slice(0, 11);
+                            field.onChange(sanitized);
+                          }}
+                          onBlur={field.onBlur}
+                          placeholder="09123456789"
+                          className={inputClass}
+                          autoFocus
+                        />
+                      )}
                     />
                   </Field>
 
                   <PrimaryButton
-                    loading={submitting}
+                    loading={sendOtpMutation.isPending}
                     loadingText="در حال ارسال..."
                   >
                     دریافت کد بازیابی
@@ -201,12 +260,13 @@ export default function ForgotPasswordPage() {
               {step === 2 && (
                 <motion.form
                   key="step2"
-                  onSubmit={handleVerifyOtp}
+                  onSubmit={otpForm.handleSubmit(handleStep2Submit)}
                   initial={{ opacity: 0, x: 30 }}
                   animate={{ opacity: 1, x: 0 }}
                   exit={{ opacity: 0, x: -30 }}
                   transition={{ duration: 0.25, ease: 'easeOut' }}
                   className="flex flex-col gap-20"
+                  noValidate
                 >
                   <div className="rounded-xl bg-[#E4E9F2] px-14 py-10 text-center text-[11px] text-[#8A96B0] shadow-[inset_-2px_-2px_4px_0px_#FFFFFFCC,_inset_2px_2px_5px_0px_#A3B1C666]">
                     کد ۶ رقمی به شماره{' '}
@@ -214,30 +274,30 @@ export default function ForgotPasswordPage() {
                       {mobile}
                     </span>{' '}
                     ارسال شد
-                    <div className="mt-4 text-[10px]">
-                      (برای تست: <span className="font-black">123456</span>)
-                    </div>
                   </div>
 
-                  <OtpInput
-                    value={otp}
-                    onChange={(v) => {
-                      setOtp(v);
-                      setError('');
-                    }}
-                    error={!!error}
+                  <Controller
+                    name="code"
+                    control={otpForm.control}
+                    render={({ field }) => (
+                      <OtpInput
+                        value={field.value}
+                        onChange={field.onChange}
+                        error={Boolean(otpForm.formState.errors.code)}
+                      />
+                    )}
                   />
 
-                  {error && (
+                  {otpForm.formState.errors.code?.message && (
                     <div className="text-center text-[10px] font-bold text-[#B91C1C]">
-                      {error}
+                      {otpForm.formState.errors.code.message}
                     </div>
                   )}
 
                   <PrimaryButton
-                    loading={submitting}
+                    loading={verifyOtpMutation.isPending}
                     loadingText="در حال بررسی..."
-                    disabled={!otpValid}
+                    disabled={(currentOtpValue || '').trim().length !== 6}
                   >
                     تأیید کد
                   </PrimaryButton>
@@ -247,8 +307,8 @@ export default function ForgotPasswordPage() {
                       type="button"
                       onClick={() => {
                         setStep(1);
-                        setOtp('');
-                        setError('');
+                        setVerifiedProof('');
+                        otpForm.reset({ code: '' });
                       }}
                       className="text-[11px] font-bold text-[#8A96B0] hover:text-[#1C2B4A]"
                     >
@@ -266,58 +326,64 @@ export default function ForgotPasswordPage() {
               {step === 3 && (
                 <motion.form
                   key="step3"
-                  onSubmit={handleSubmitPassword}
+                  onSubmit={passwordForm.handleSubmit(handleStep3Submit)}
                   initial={{ opacity: 0, x: 30 }}
                   animate={{ opacity: 1, x: 0 }}
                   exit={{ opacity: 0, x: -30 }}
                   transition={{ duration: 0.25, ease: 'easeOut' }}
                   className="flex flex-col gap-20"
+                  noValidate
                 >
-                  <Field label="رمز عبور جدید" hint="حداقل ۶ کاراکتر">
-                    <PasswordInput
-                      value={passwords.password}
-                      onChange={(e) => {
-                        setPasswords((prev) => ({
-                          ...prev,
-                          password: e.target.value,
-                        }));
-                        setError('');
-                      }}
-                      placeholder="••••••••"
+                  <Field
+                    label="رمز عبور جدید"
+                    hint="حداقل ۶ کاراکتر"
+                    error={passwordForm.formState.errors.password?.message}
+                  >
+                    <Controller
+                      name="password"
+                      control={passwordForm.control}
+                      render={({ field }) => (
+                        <PasswordInput
+                          value={field.value}
+                          onChange={field.onChange}
+                          onBlur={field.onBlur}
+                          name={field.name}
+                          placeholder="••••••••"
+                        />
+                      )}
                     />
                   </Field>
 
                   <Field
                     label="تکرار رمز عبور جدید"
                     error={
-                      passwords.confirm && !passwordsEqual
-                        ? 'رمزهای عبور یکسان نیستند'
-                        : ''
+                      passwordForm.formState.errors.confirmPassword?.message
                     }
                   >
-                    <PasswordInput
-                      value={passwords.confirm}
-                      onChange={(e) => {
-                        setPasswords((prev) => ({
-                          ...prev,
-                          confirm: e.target.value,
-                        }));
-                        setError('');
-                      }}
-                      placeholder="••••••••"
+                    <Controller
+                      name="confirmPassword"
+                      control={passwordForm.control}
+                      render={({ field }) => (
+                        <PasswordInput
+                          value={field.value}
+                          onChange={field.onChange}
+                          onBlur={field.onBlur}
+                          name={field.name}
+                          placeholder="••••••••"
+                        />
+                      )}
                     />
                   </Field>
 
-                  {error && (
+                  {passwordForm.formState.errors.root?.message && (
                     <div className="rounded-xl bg-[#FEE2E2] px-14 py-10 text-[11px] font-bold text-[#B91C1C] shadow-[inset_-2px_-2px_4px_0px_#FFFFFFCC,_inset_2px_2px_5px_0px_#A3B1C666]">
-                      {error}
+                      {passwordForm.formState.errors.root.message}
                     </div>
                   )}
 
                   <PrimaryButton
-                    loading={submitting}
+                    loading={resetPasswordMutation.isPending}
                     loadingText="در حال ذخیره..."
-                    disabled={!passwordValid || !passwordsEqual}
                   >
                     تغییر رمز عبور
                     <svg
@@ -340,7 +406,7 @@ export default function ForgotPasswordPage() {
                     type="button"
                     onClick={() => {
                       setStep(2);
-                      setError('');
+                      passwordForm.clearErrors();
                     }}
                     className="text-center text-[11px] font-bold text-[#8A96B0] hover:text-[#1C2B4A]"
                   >

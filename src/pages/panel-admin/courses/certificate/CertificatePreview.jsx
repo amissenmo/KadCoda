@@ -4,18 +4,55 @@ import CertificateInfo from './CertificateInfo';
 import CertificateSignatures from './CertificateSignatures';
 
 export default function CertificatePreview({
-  student,
-  course,
-  language,
-  signatures,
+  student = {},
+  course = {},
+  language = 'fa',
+  signatures = [],
   t,
   fullName,
-  certificateNumber,
-  formattedDate,
+  certificateNumber = '',
+  formattedDate = '',
+  grade = '',
+  isIssued = true,
 }) {
   const isEnglish = language === 'en';
 
-  const studentTitle = student.gender === 'female' ? t.ms : t.mr;
+  const resolvedFullName =
+    String(fullName || student?.full_name || '').trim() || '—';
+  const resolvedEnglishName =
+    String(student?.english_name || '').trim() || resolvedFullName;
+
+  const studentGender = String(student?.gender || '').toLowerCase();
+  const studentTitle =
+    studentGender === 'female' ? t.ms : studentGender === 'male' ? t.mr : '';
+
+  const displayName = isEnglish
+    ? studentTitle
+      ? `${studentTitle} ${resolvedEnglishName}`
+      : resolvedEnglishName
+    : studentTitle
+      ? `${studentTitle} ${resolvedFullName}`
+      : resolvedFullName;
+
+  const nationalCode = String(student?.national_code || '').trim();
+
+  const courseFaTitle = String(course?.title || '').trim() || '—';
+  const courseEnTitle =
+    String(course?.english_title || '').trim() || courseFaTitle;
+  const courseHours = Number(course?.total_hours ?? 0) || 0;
+  const instructorFa = String(course?.instructor_name || '').trim();
+  const instructorEn =
+    String(course?.instructor_english_name || '').trim() || instructorFa;
+
+  const trimmedCredentialId = String(certificateNumber || '').trim();
+  const origin =
+    typeof window !== 'undefined'
+      ? window.location.origin
+      : 'https://kadcoda.ir';
+  const verificationUrl =
+    isIssued && trimmedCredentialId
+      ? `${origin}/certificate/${trimmedCredentialId}`
+      : '';
 
   return (
     <div className="rounded-2xl bg-[#EDF1F8] p-12 shadow-[-4px_-4px_12px_0px_#FFFFFFE5,_6px_6px_16px_0px_#A3B1C680] sm:p-20 print:bg-white print:p-0 print:shadow-none">
@@ -46,7 +83,7 @@ export default function CertificatePreview({
         {/* Content */}
         <div className="relative z-10 flex w-full flex-col items-center px-16 py-32">
           {/* Logo */}
-          <img src="/logo.png" alt="logo" className="max-w-200" />
+          <img src="/logo.png" alt="KadCoda" className="max-w-200" />
 
           {/* Divider */}
           <div className="my-20 flex w-full max-w-[420px] items-center gap-12">
@@ -61,22 +98,24 @@ export default function CertificatePreview({
           {/* Student */}
           <div className="mt-24 w-full">
             <h3 className="text-2xl font-black text-[#1C2B4A] sm:text-3xl">
-              {isEnglish ? student.englishName : `${studentTitle} ${fullName}`}
+              {displayName}
             </h3>
 
             <div className="mx-auto mt-10 h-[3px] w-96 max-w-full bg-gradient-to-r from-transparent via-[#C5A45D] to-transparent" />
           </div>
 
           {/* National ID */}
-          <p className="mt-16 text-sm font-bold text-[#8992A2]">
-            {t.nationalCode}:
-            <span
-              className="mx-6 font-black tracking-wider text-[#344563]"
-              dir="ltr"
-            >
-              {student.nationalCode}
-            </span>
-          </p>
+          {nationalCode && (
+            <p className="mt-16 text-sm font-bold text-[#8992A2]">
+              {t.nationalCode}:
+              <span
+                className="mx-6 inline-block font-black tracking-wider text-[#344563]"
+                dir="ltr"
+              >
+                {nationalCode}
+              </span>
+            </p>
+          )}
 
           {/* Course Description */}
           <div className="mt-24 max-w-[800px] text-base leading-32 font-medium">
@@ -84,32 +123,48 @@ export default function CertificatePreview({
               <>
                 {t.successfully}{' '}
                 <strong className="font-black text-[#1C2B4A]">
-                  {course.en}
+                  {courseEnTitle}
                 </strong>
-                , consisting of{' '}
-                <strong className="font-black text-[#1C2B4A]">
-                  {course.hours} hours
-                </strong>
-                , under the instruction and guidance of{' '}
-                <strong className="font-black text-[#1C2B4A]">
-                  {course.instructorEn}
-                </strong>
+                {courseHours > 0 && (
+                  <>
+                    , consisting of{' '}
+                    <strong className="font-black text-[#1C2B4A]">
+                      {courseHours} hours
+                    </strong>
+                  </>
+                )}
+                {instructorEn && (
+                  <>
+                    , under the instruction and guidance of{' '}
+                    <strong className="font-black text-[#1C2B4A]">
+                      {instructorEn}
+                    </strong>
+                  </>
+                )}
                 , {t.completed}
               </>
             ) : (
               <>
                 {t.successfully}{' '}
                 <strong className="font-black text-[#1C2B4A]">
-                  {course.fa}
+                  {courseFaTitle}
                 </strong>{' '}
-                را به مدت{' '}
-                <strong className="font-black text-[#1C2B4A]">
-                  {course.hours} ساعت
-                </strong>
-                ، تحت آموزش و راهنمایی استاد{' '}
-                <strong className="font-black text-[#1C2B4A]">
-                  {course.instructor}
-                </strong>{' '}
+                {courseHours > 0 && (
+                  <>
+                    را به مدت{' '}
+                    <strong className="font-black text-[#1C2B4A]">
+                      {courseHours} ساعت
+                    </strong>
+                  </>
+                )}
+                {instructorFa && (
+                  <>
+                    ، تحت آموزش و راهنمایی استاد{' '}
+                    <strong className="font-black text-[#1C2B4A]">
+                      {instructorFa}
+                    </strong>
+                  </>
+                )}{' '}
                 {t.completed}
               </>
             )}
@@ -118,8 +173,10 @@ export default function CertificatePreview({
           {/* Certificate Info */}
           <CertificateInfo
             t={t}
-            certificateNumber={certificateNumber}
+            certificateNumber={trimmedCredentialId}
             formattedDate={formattedDate}
+            grade={grade}
+            isEnglish={isEnglish}
           />
 
           {/* Signatures */}
@@ -136,15 +193,23 @@ export default function CertificatePreview({
               {t.manager}
             </p>
 
-            <Link
-              to={`/certificate/${certificateNumber}`}
-              target="_blank"
-              rel="noopener noreferrer"
-              dir="ltr"
-              className="mt-4 text-[10px] font-medium tracking-wide text-[#8992A2] transition-colors hover:text-[#1C2B4A]"
-            >
-              www.kadcoda.com/certificate/{certificateNumber}
-            </Link>
+            {verificationUrl ? (
+              <Link
+                to={`/certificate/${trimmedCredentialId}`}
+                target="_blank"
+                rel="noopener noreferrer"
+                dir="ltr"
+                className="mt-4 text-[10px] font-medium tracking-wide text-[#8992A2] transition-colors hover:text-[#1C2B4A]"
+              >
+                {verificationUrl}
+              </Link>
+            ) : (
+              <p className="mt-4 text-[10px] font-medium text-[#8992A2]">
+                {isEnglish
+                  ? 'Verification URL will be generated once issued'
+                  : 'لینک استعلام پس از صدور گواهی فعال می‌شود'}
+              </p>
+            )}
           </div>
 
           {/* Footer */}

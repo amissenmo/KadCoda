@@ -1,11 +1,26 @@
 import { z } from 'zod';
 
+import { normalizeNationalCode } from '../lib/utils';
+
 const profileInfoSchema = z.object({
   full_name: z
     .string()
     .trim()
     .min(2, 'نام و نام خانوادگی باید حداقل ۲ کاراکتر باشد')
     .max(150, 'نام و نام خانوادگی نمی‌تواند بیشتر از ۱۵۰ کاراکتر باشد'),
+  english_name: z
+    .string()
+    .trim()
+    .max(120, 'نام انگلیسی نمی‌تواند بیشتر از ۱۲۰ کاراکتر باشد')
+    .optional(),
+  national_code: z
+    .string()
+    .optional()
+    .refine((val) => {
+      const normalized = normalizeNationalCode(val);
+      return normalized === '' || /^\d{10}$/.test(normalized);
+    }, 'کد ملی باید دقیقاً ۱۰ رقم باشد'),
+  gender: z.enum(['', 'male', 'female', 'other']).optional(),
   email: z
     .union([
       z.literal(''),

@@ -6,6 +6,9 @@ export default function CollabFormFields({
   handleSelectType,
   setDropdownOpen,
   handleFile,
+  handleClearFile,
+  fileInputRef,
+  disabled = false,
 }) {
   return (
     <div className="flex flex-col gap-12">
@@ -14,32 +17,39 @@ export default function CollabFormFields({
         placeholder="نام و نام‌خانوادگی"
         value={form.fullName}
         onChange={handleChange('fullName')}
-        className="bg-primary-50 text-primary-900 focus:ring-primary-300 w-full rounded-xl px-16 py-12 text-right text-xs outline-none placeholder:text-xs placeholder:text-gray-600 focus:ring-2 sm:text-sm placeholder:sm:text-sm"
+        disabled={disabled}
+        required
+        className="bg-primary-50 text-primary-900 focus:ring-primary-300 w-full rounded-xl px-16 py-12 text-right text-xs outline-none placeholder:text-xs placeholder:text-gray-600 focus:ring-2 disabled:opacity-60 sm:text-sm placeholder:sm:text-sm"
       />
 
       <div className="grid grid-cols-1 gap-12 md:grid-cols-2">
         <input
           type="text"
-          placeholder="شماره تماس"
+          placeholder="شماره تماس (مثال: 09123456789)"
           value={form.phone}
           onChange={handleChange('phone')}
-          className="bg-primary-50 text-primary-900 focus:ring-primary-300 w-full rounded-xl px-16 py-12 text-right text-xs outline-none placeholder:text-xs placeholder:text-gray-600 focus:ring-2 sm:text-sm placeholder:sm:text-sm"
+          disabled={disabled}
+          required
+          className="bg-primary-50 text-primary-900 focus:ring-primary-300 w-full rounded-xl px-16 py-12 text-right text-xs outline-none placeholder:text-xs placeholder:text-gray-600 focus:ring-2 disabled:opacity-60 sm:text-sm placeholder:sm:text-sm"
         />
 
         <input
           type="email"
-          placeholder="ایمیل (اختیاری)"
+          placeholder="ایمیل"
           value={form.email}
           onChange={handleChange('email')}
-          className="bg-primary-50 text-primary-900 focus:ring-primary-300 w-full rounded-xl px-16 py-12 text-right text-xs outline-none placeholder:text-xs placeholder:text-gray-600 focus:ring-2 sm:text-sm placeholder:sm:text-sm"
+          disabled={disabled}
+          required
+          className="bg-primary-50 text-primary-900 focus:ring-primary-300 w-full rounded-xl px-16 py-12 text-right text-xs outline-none placeholder:text-xs placeholder:text-gray-600 focus:ring-2 disabled:opacity-60 sm:text-sm placeholder:sm:text-sm"
         />
       </div>
 
       <div className="relative">
         <button
           type="button"
+          disabled={disabled}
           onClick={() => setDropdownOpen((v) => !v)}
-          className="bg-primary-50 flex w-full flex-row-reverse items-center justify-between rounded-xl px-16 py-12 text-right text-xs placeholder:text-xs sm:text-sm placeholder:sm:text-sm"
+          className="bg-primary-50 flex w-full cursor-pointer flex-row-reverse items-center justify-between rounded-xl px-16 py-12 text-right text-xs placeholder:text-xs disabled:opacity-60 sm:text-sm placeholder:sm:text-sm"
         >
           <svg
             xmlns="http://www.w3.org/2000/svg"
@@ -63,7 +73,7 @@ export default function CollabFormFields({
               form.collabType ? 'text-primary-800' : 'text-primary-400'
             }
           >
-            {form.collabType || 'در اختیار شما: انتخاب کنید'}
+            {form.collabType || 'نوع همکاری: انتخاب کنید'}
           </span>
         </button>
 
@@ -74,7 +84,7 @@ export default function CollabFormFields({
                 type="button"
                 key={opt}
                 onClick={() => handleSelectType(opt)}
-                className="text-primary-700 w-full px-16 py-8 text-right text-sm hover:bg-blue-50"
+                className="text-primary-700 w-full cursor-pointer px-16 py-8 text-right text-sm hover:bg-blue-50"
               >
                 {opt}
               </button>
@@ -83,39 +93,66 @@ export default function CollabFormFields({
         )}
       </div>
 
-      <label className="border-primary-600 bg-primary-50 flex w-full cursor-pointer flex-row-reverse items-center justify-between rounded-xl border px-16 py-12 text-xs placeholder:text-xs sm:text-sm placeholder:sm:text-sm">
-        <svg
-          xmlns="http://www.w3.org/2000/svg"
-          fill="none"
-          viewBox="0 0 24 24"
-          strokeWidth={1.5}
-          stroke="currentColor"
-          className="text-primary-400 h-16 w-16"
-        >
-          <path
-            strokeLinecap="round"
-            strokeLinejoin="round"
-            d="M12 16.5V9.75m0 0 3 3m-3-3-3 3M6.75 19.5a4.5 4.5 0 0 1-.88-8.914 5.25 5.25 0 0 1 10.26-1.35 5.75 5.75 0 0 1 2.37 10.264"
+      <div className="flex items-center gap-8">
+        <label className="border-primary-600 bg-primary-50 flex w-full cursor-pointer flex-row-reverse items-center justify-between rounded-xl border px-16 py-12 text-xs placeholder:text-xs sm:text-sm placeholder:sm:text-sm">
+          <svg
+            xmlns="http://www.w3.org/2000/svg"
+            fill="none"
+            viewBox="0 0 24 24"
+            strokeWidth={1.5}
+            stroke="currentColor"
+            className="text-primary-400 h-16 w-16 shrink-0"
+          >
+            <path
+              strokeLinecap="round"
+              strokeLinejoin="round"
+              d="M12 16.5V9.75m0 0 3 3m-3-3-3 3M6.75 19.5a4.5 4.5 0 0 1-.88-8.914 5.25 5.25 0 0 1 10.26-1.35 5.75 5.75 0 0 1 2.37 10.264"
+            />
+          </svg>
+
+          <span
+            className={`truncate ${
+              form.fileName ? 'text-primary-800' : 'text-primary-400'
+            }`}
+          >
+            {form.fileName || 'بارگذاری فایل رزومه (PDF / DOCX)'}
+          </span>
+
+          <input
+            ref={fileInputRef}
+            type="file"
+            accept=".pdf,.docx,application/pdf,application/vnd.openxmlformats-officedocument.wordprocessingml.document"
+            onChange={handleFile}
+            disabled={disabled}
+            className="hidden"
           />
-        </svg>
+        </label>
 
-        <span
-          className={form.fileName ? 'text-primary-800' : 'text-primary-400'}
-        >
-          {form.fileName || 'بارگذاری فایل'}
-        </span>
+        {form.fileName && handleClearFile && (
+          <button
+            type="button"
+            disabled={disabled}
+            onClick={handleClearFile}
+            aria-label="حذف فایل انتخاب‌شده"
+            className="border-error-300 text-error-600 hover:bg-error-50 shrink-0 cursor-pointer rounded-xl border px-12 py-12 text-xs font-semibold transition-colors disabled:opacity-60"
+          >
+            حذف
+          </button>
+        )}
+      </div>
 
-        <input type="file" onChange={handleFile} className="hidden" />
-      </label>
-
-      <p className="text-primary-400 -mt-8 text-xs">فایل رزومه</p>
+      <p className="text-primary-400 -mt-8 text-xs">
+        فایل رزومه (اختیاری — فرمت PDF یا DOCX، حداکثر ۵ مگابایت)
+      </p>
 
       <textarea
-        placeholder="توضیحات تکمیلی (اختیاری)"
+        placeholder="توضیحات همکاری و سوابق خود را بنویسید (حداقل ۱۰ کاراکتر)"
         value={form.notes}
         onChange={handleChange('notes')}
+        disabled={disabled}
+        required
         rows={3}
-        className="bg-primary-50 focus:ring-primary-900 text-primary-900 border-primary-600 w-full resize-none rounded-xl border px-16 py-12 text-right text-xs outline-none placeholder:text-xs placeholder:text-gray-600 focus:ring-2 sm:text-sm placeholder:sm:text-sm"
+        className="bg-primary-50 focus:ring-primary-900 text-primary-900 border-primary-600 w-full resize-none rounded-xl border px-16 py-12 text-right text-xs outline-none placeholder:text-xs placeholder:text-gray-600 focus:ring-2 disabled:opacity-60 sm:text-sm placeholder:sm:text-sm"
       />
     </div>
   );

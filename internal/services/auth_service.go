@@ -15,6 +15,7 @@ import (
 	"gorm.io/gorm"
 
 	"kadcoda-backend/internal/models"
+	"kadcoda-backend/internal/models/dto"
 	"kadcoda-backend/pkg/security"
 	"kadcoda-backend/pkg/sms"
 )
@@ -31,14 +32,26 @@ const (
 )
 
 var (
-	ErrOTPCooldownActive     = errors.New("please wait 60 seconds before requesting a new OTP")
-	ErrOTPInvalidOrExpired   = errors.New("invalid or expired OTP code")
-	ErrProofInvalidOrExpired = errors.New("invalid or expired OTP verification proof")
-	ErrMobileAlreadyExists   = errors.New("a user with this mobile number is already registered")
-	ErrInvalidCredentials    = errors.New("invalid mobile number or password")
-	ErrAccountSuspended      = errors.New("user account is suspended or inactive")
-	ErrRefreshTokenInvalid   = errors.New("invalid or expired refresh token")
+	ErrOTPCooldownActive       = errors.New("please wait 60 seconds before requesting a new OTP")
+	ErrOTPInvalidOrExpired     = errors.New("invalid or expired OTP code")
+	ErrProofInvalidOrExpired   = errors.New("invalid or expired OTP verification proof")
+	ErrMobileAlreadyExists     = errors.New("a user with this mobile number is already registered")
+	ErrInvalidCredentials      = errors.New("invalid mobile number or password")
+	ErrAccountSuspended        = errors.New("user account is suspended or inactive")
+	ErrRefreshTokenInvalid     = errors.New("invalid or expired refresh token")
+	ErrInvalidMobileFormat     = errors.New("invalid Iranian mobile number format")
+	ErrPasswordPolicyViolation = errors.New("password must be between 6 and 72 characters")
+	ErrPasswordResetInvalid    = errors.New("invalid or expired password reset request")
 )
+
+// compareAndDelScript atomically verifies that the stored proof still matches and deletes it
+// in a single Redis operation so concurrent replay requests cannot reuse a proof token.
+var compareAndDelScript = redis.NewScript(`
+if redis.call("GET", KEYS[1]) == ARGV[1] then
+	return redis.call("DEL", KEYS[1])
+end
+return 0
+`)
 
 type refreshSessionPayload struct {
 	UserID string `json:"user_id"`
@@ -238,6 +251,80 @@ func (s *AuthService) Login(ctx context.Context, mobile, password string) (*Auth
 	return s.issueTokens(ctx, &user)
 }
 
+// ResetPassword validates the single-use OTP verification proof, updates the user's password hash,
+// consumes the proof token, and revokes all active Redis refresh sessions for that user.
+func (s *AuthService) ResetPassword(ctx context.Context, req dto.ResetPasswordRequest) error {
+	mobile := normalizeMobile(req.Mobile)
+	if !dto.IsValidIranianMobile(mobile) {
+		return ErrInvalidMobileFormat
+	}
+
+	verifiedProof := strings.TrimSpace(req.VerifiedProof)
+	if verifiedProof == "" {
+		return ErrProofInvalidOrExpired
+	}
+
+	if len(req.NewPassword) < 6 || len(req.NewPassword) > 72 {
+		return ErrPasswordPolicyViolation
+	}
+
+	if s.redis == nil || s.db == nil {
+		return fmt.Errorf("auth service dependencies are not initialized")
+	}
+
+	proofKey := fmt.Sprintf("otp:verified:%s", mobile)
+	storedProof, err := s.redis.Get(ctx, proofKey).Result()
+	if errors.Is(err, redis.Nil) {
+		return ErrProofInvalidOrExpired
+	}
+	if err != nil {
+		return fmt.Errorf("failed to verify OTP proof in redis: %w", err)
+	}
+
+	if subtle.ConstantTimeCompare([]byte(storedProof), []byte(verifiedProof)) != 1 {
+		return ErrProofInvalidOrExpired
+	}
+
+	deleted, err := compareAndDelScript.Run(ctx, s.redis, []string{proofKey}, storedProof).Int64()
+	if err != nil {
+		return fmt.Errorf("failed to consume OTP proof in redis: %w", err)
+	}
+	if deleted == 0 {
+		return ErrProofInvalidOrExpired
+	}
+
+	var user models.User
+	if err := s.db.WithContext(ctx).Where("mobile = ?", mobile).First(&user).Error; err != nil {
+		if errors.Is(err, gorm.ErrRecordNotFound) {
+			// Return a generic error to avoid user enumeration.
+			return ErrPasswordResetInvalid
+		}
+		return fmt.Errorf("failed to locate user for password reset: %w", err)
+	}
+
+	if user.Status != models.UserStatusActive {
+		return ErrAccountSuspended
+	}
+
+	passwordHash, err := security.HashPassword(req.NewPassword)
+	if err != nil {
+		return fmt.Errorf("failed to hash new password: %w", err)
+	}
+
+	if err := s.db.WithContext(ctx).
+		Model(&models.User{}).
+		Where("id = ?", user.ID).
+		Update("password_hash", passwordHash).Error; err != nil {
+		return fmt.Errorf("failed to update user password: %w", err)
+	}
+
+	if err := s.revokeAllUserRefreshTokens(ctx, user.ID); err != nil {
+		log.Printf("[AUTH WARNING] Password reset succeeded but failed to revoke all refresh tokens for user %s: %v", user.ID.String(), err)
+	}
+
+	return nil
+}
+
 // RefreshAccessToken validates a refresh token stored in Redis and mints a fresh 15-minute Access Token.
 func (s *AuthService) RefreshAccessToken(ctx context.Context, refreshToken string) (*AuthResult, error) {
 	refreshToken = strings.TrimSpace(refreshToken)
@@ -297,8 +384,68 @@ func (s *AuthService) RevokeRefreshToken(ctx context.Context, refreshToken strin
 	if refreshToken == "" {
 		return nil
 	}
+
 	refreshKey := fmt.Sprintf("auth:refresh:%s", refreshToken)
+	if rawSession, err := s.redis.Get(ctx, refreshKey).Result(); err == nil {
+		var session refreshSessionPayload
+		if jsonErr := json.Unmarshal([]byte(rawSession), &session); jsonErr == nil && session.UserID != "" {
+			userSessionsKey := fmt.Sprintf("auth:user_sessions:%s", session.UserID)
+			_ = s.redis.SRem(ctx, userSessionsKey, refreshToken).Err()
+		}
+	}
+
 	return s.redis.Del(ctx, refreshKey).Err()
+}
+
+// revokeAllUserRefreshTokens invalidates every active Redis refresh session belonging to userID.
+func (s *AuthService) revokeAllUserRefreshTokens(ctx context.Context, userID uuid.UUID) error {
+	if s.redis == nil {
+		return nil
+	}
+
+	targetUserID := userID.String()
+	userSessionsKey := fmt.Sprintf("auth:user_sessions:%s", targetUserID)
+	keysToDelete := make([]string, 0)
+
+	if tokens, err := s.redis.SMembers(ctx, userSessionsKey).Result(); err == nil {
+		for _, tok := range tokens {
+			if tok != "" {
+				keysToDelete = append(keysToDelete, fmt.Sprintf("auth:refresh:%s", tok))
+			}
+		}
+		keysToDelete = append(keysToDelete, userSessionsKey)
+	}
+
+	// Scan fallback to revoke any refresh keys issued before the per-user session index existed.
+	var cursor uint64
+	for {
+		keys, nextCursor, err := s.redis.Scan(ctx, cursor, "auth:refresh:*", 100).Result()
+		if err != nil {
+			return err
+		}
+		for _, key := range keys {
+			rawSession, getErr := s.redis.Get(ctx, key).Result()
+			if getErr != nil {
+				continue
+			}
+			var session refreshSessionPayload
+			if jsonErr := json.Unmarshal([]byte(rawSession), &session); jsonErr == nil && session.UserID == targetUserID {
+				keysToDelete = append(keysToDelete, key)
+			}
+		}
+		cursor = nextCursor
+		if cursor == 0 {
+			break
+		}
+	}
+
+	if len(keysToDelete) > 0 {
+		if err := s.redis.Del(ctx, keysToDelete...).Err(); err != nil {
+			return err
+		}
+	}
+
+	return nil
 }
 
 func (s *AuthService) issueTokens(ctx context.Context, user *models.User) (*AuthResult, error) {
@@ -322,7 +469,13 @@ func (s *AuthService) issueTokens(ctx context.Context, user *models.User) (*Auth
 	}
 
 	refreshKey := fmt.Sprintf("auth:refresh:%s", refreshToken)
-	if err := s.redis.Set(ctx, refreshKey, string(payload), RefreshTokenTTL).Err(); err != nil {
+	userSessionsKey := fmt.Sprintf("auth:user_sessions:%s", user.ID.String())
+
+	pipe := s.redis.TxPipeline()
+	pipe.Set(ctx, refreshKey, string(payload), RefreshTokenTTL)
+	pipe.SAdd(ctx, userSessionsKey, refreshToken)
+	pipe.Expire(ctx, userSessionsKey, RefreshTokenTTL)
+	if _, err := pipe.Exec(ctx); err != nil {
 		return nil, fmt.Errorf("failed to store refresh token in redis: %w", err)
 	}
 

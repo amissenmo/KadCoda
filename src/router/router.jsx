@@ -144,8 +144,13 @@ const router = createBrowserRouter([
           },
 
           {
-            path: 'archive-online',
+            path: 'archive-offline',
             element: <ArchiveOnline />,
+          },
+
+          {
+            path: 'archive-online',
+            element: <Archive />,
           },
 
           {
@@ -250,6 +255,11 @@ const router = createBrowserRouter([
               },
 
               {
+                path: 'courses/:courseId/edit',
+                element: <PanelAdminCourseEdit />,
+              },
+
+              {
                 path: 'newCourse',
                 element: <PanelAdminCourseCreate />,
               },
@@ -262,6 +272,11 @@ const router = createBrowserRouter([
               {
                 path: 'articles',
                 element: <PanelAdminArticles />,
+              },
+
+              {
+                path: 'articles/:articleId/edit',
+                element: <PanelAdminArticleEdit />,
               },
 
               {

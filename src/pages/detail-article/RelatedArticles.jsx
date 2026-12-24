@@ -1,6 +1,10 @@
 import { Link } from 'react-router';
 
 export default function RelatedArticles({ articles }) {
+  if (!Array.isArray(articles) || articles.length === 0) {
+    return null;
+  }
+
   return (
     <section className="mx-auto mt-60 max-w-5xl">
       <div className="mb-24 flex items-end justify-between">
@@ -18,8 +22,8 @@ export default function RelatedArticles({ articles }) {
       <div className="grid grid-cols-1 gap-20 sm:grid-cols-2 lg:grid-cols-3">
         {articles.map((rel) => (
           <Link
-            key={rel.id}
-            to={`/articles/${rel.slug}`}
+            key={rel.id || rel.slug}
+            to={`/article/${rel.slug}`}
             className="group overflow-hidden rounded-2xl border border-gray-100 bg-white shadow-sm transition duration-300 hover:shadow-md"
           >
             <div className="overflow-hidden">
@@ -27,6 +31,7 @@ export default function RelatedArticles({ articles }) {
                 src={rel.cover}
                 alt={rel.title}
                 loading="lazy"
+                referrerPolicy="no-referrer"
                 className="h-160 w-full object-cover transition duration-500 group-hover:scale-105"
               />
             </div>
@@ -35,7 +40,7 @@ export default function RelatedArticles({ articles }) {
                 {rel.title}
               </h3>
               <p className="mt-8 text-xs text-gray-500">
-                {rel.readTime} دقیقه مطالعه
+                {rel.readTime} مطالعه
               </p>
             </div>
           </Link>

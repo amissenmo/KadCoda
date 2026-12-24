@@ -7,6 +7,7 @@ import (
 
 	"github.com/gin-gonic/gin"
 
+	"kadcoda-backend/internal/models/dto"
 	"kadcoda-backend/internal/services"
 	"kadcoda-backend/pkg/httputil"
 )
@@ -285,6 +286,64 @@ func (ctrl *AuthController) Logout(c *gin.Context) {
 	clearRefreshTokenCookie(c)
 	c.JSON(http.StatusOK, gin.H{
 		"message": "خروج از حساب کاربری با موفقیت انجام شد",
+	})
+}
+
+// ResetPassword handles POST /api/v1/auth/password/reset
+func (ctrl *AuthController) ResetPassword(c *gin.Context) {
+	var req dto.ResetPasswordRequest
+	if err := c.ShouldBindJSON(&req); err != nil || !dto.IsValidIranianMobile(req.Mobile) {
+		httputil.AbortWithProblem(
+			c,
+			http.StatusBadRequest,
+			"https://kadcoda.ir/probs/invalid-request",
+			"Invalid Password Reset Payload",
+			"شماره موبایل معتبر، توکن تأیید و رمز عبور جدید (۶ تا ۷۲ کاراکتر) الزامی است.",
+		)
+		return
+	}
+
+	if err := ctrl.authService.ResetPassword(c.Request.Context(), req); err != nil {
+		switch {
+		case errors.Is(err, services.ErrInvalidMobileFormat), errors.Is(err, services.ErrPasswordPolicyViolation):
+			httputil.AbortWithProblem(
+				c,
+				http.StatusBadRequest,
+				"https://kadcoda.ir/probs/invalid-request",
+				"Invalid Password Reset Payload",
+				"شماره موبایل یا قالب رمز عبور جدید نامعتبر است.",
+			)
+		case errors.Is(err, services.ErrProofInvalidOrExpired), errors.Is(err, services.ErrPasswordResetInvalid):
+			httputil.AbortWithProblem(
+				c,
+				http.StatusUnauthorized,
+				"https://kadcoda.ir/probs/invalid-reset-request",
+				"Invalid or Expired Reset Session",
+				"جلسه تأیید شماره موبایل نامعتبر یا منقضی شده است. لطفاً دوباره کد تأیید دریافت کنید.",
+			)
+		case errors.Is(err, services.ErrAccountSuspended):
+			httputil.AbortWithProblem(
+				c,
+				http.StatusForbidden,
+				"https://kadcoda.ir/probs/account-suspended",
+				"Account Suspended",
+				"حساب کاربری شما غیرفعال شده است. لطفاً با پشتیبانی تماس بگیرید.",
+			)
+		default:
+			httputil.AbortWithProblem(
+				c,
+				http.StatusInternalServerError,
+				"https://kadcoda.ir/probs/internal-server-error",
+				"Password Reset Failed",
+				"خطایی هنگام تغییر رمز عبور رخ داد. لطفاً مجدداً تلاش کنید.",
+			)
+		}
+		return
+	}
+
+	clearRefreshTokenCookie(c)
+	c.JSON(http.StatusOK, gin.H{
+		"message": "رمز عبور شما با موفقیت تغییر یافت",
 	})
 }
 

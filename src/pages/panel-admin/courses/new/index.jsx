@@ -15,6 +15,13 @@ import CourseInfoForm from './CourseInfoForm';
 import CourseStepper from './CourseStepper';
 import CourseSuccessBanner from './CourseSuccessBanner';
 
+const EMPTY_EPISODE_FORM = {
+  title: '',
+  duration: '',
+  video_url: '',
+  is_free: false,
+};
+
 function PanelAdminCourseCreate() {
   const navigate = useNavigate();
   const queryClient = useQueryClient();
@@ -25,29 +32,27 @@ function PanelAdminCourseCreate() {
 
   const [chapters, setChapters] = useState([]);
   const [openChapter, setOpenChapter] = useState(null);
-  const [episodeForm, setEpisodeForm] = useState({
-    title: '',
-    duration: '',
-    video: null,
-    is_free: false,
-  });
-  const [episodeVideoName, setEpisodeVideoName] = useState('');
+  const [episodeForm, setEpisodeForm] = useState(EMPTY_EPISODE_FORM);
 
   const createCourseMutation = useMutation({
     mutationFn: (form) =>
       createCourse({
+        instructor_id: form.instructor_id,
+        category_id: form.category_id,
         title: form.title,
+        english_title: form.english_title,
         slug: form.slug,
         description: form.description,
-        type: 'offline',
-        price: Number(form.price) || 0,
-        thumbnail_url: form.cover_img_name
-          ? `/images/${form.cover_img_name}`
-          : '/images/react.png',
-        is_published: form.status === 'published' || Boolean(form.is_active),
+        course_type: form.course_type,
+        original_price: form.original_price,
+        final_price: form.final_price,
+        total_hours: form.total_hours,
+        status: form.status,
+        cover_url: form.cover_url,
+        preview_video_url: form.preview_video_url,
       }),
     onSuccess: (res, form) => {
-      const createdId = res?.id || res?.data?.id || res?.course?.id;
+      const createdId = res?.course?.id || res?.id || res?.data?.id;
       setCourseId(createdId);
       setCourseTitle(form.title);
       setStep('content');
@@ -57,25 +62,30 @@ function PanelAdminCourseCreate() {
       window.scrollTo({ top: 0, behavior: 'smooth' });
     },
     onError: (err) => {
-      toast.error(err?.message || 'خطا در ایجاد دوره جدید.');
+      const msg =
+        err?.response?.data?.detail ||
+        err?.response?.data?.message ||
+        err?.message ||
+        'خطا در ایجاد دوره جدید.';
+      toast.error(msg);
     },
   });
 
   const addChapterMutation = useMutation({
-    mutationFn: ({ title, orderIndex }) =>
+    mutationFn: ({ title, sortOrder }) =>
       addChapterApi(courseId, {
         title,
-        order_index: orderIndex,
+        sort_order: sortOrder,
       }),
     onSuccess: (res, variables) => {
       const createdChapterId =
-        res?.id || res?.data?.id || res?.chapter?.id || Date.now();
+        res?.chapter?.id || res?.id || res?.data?.id || Date.now();
       setChapters((prev) => [
         ...prev,
         {
           id: createdChapterId,
           title: variables.title,
-          sort_order: variables.orderIndex,
+          sort_order: variables.sortOrder,
           episodes: [],
         },
       ]);
@@ -84,7 +94,12 @@ function PanelAdminCourseCreate() {
       toast.success('فصل جدید اضافه شد.');
     },
     onError: (err) => {
-      toast.error(err?.message || 'خطا در افزودن فصل.');
+      const msg =
+        err?.response?.data?.detail ||
+        err?.response?.data?.message ||
+        err?.message ||
+        'خطا در افزودن فصل.';
+      toast.error(msg);
     },
   });
 
@@ -92,14 +107,14 @@ function PanelAdminCourseCreate() {
     mutationFn: ({ chapterId, payload }) =>
       addEpisodeApi(chapterId, {
         title: payload.title,
-        order_index: payload.sort_order,
-        video_url: payload.videoName || 'intro.mp4',
-        duration_seconds: (parseInt(payload.duration, 10) || 10) * 60,
-        is_free_preview: Boolean(payload.is_free),
+        duration: payload.duration || '۱۵ دقیقه',
+        video_url: payload.video_url,
+        is_free: Boolean(payload.is_free),
+        sort_order: payload.sort_order,
       }),
     onSuccess: (res, { chapterId, payload }) => {
       const createdEpId =
-        res?.id || res?.data?.id || res?.episode?.id || Date.now();
+        res?.episode?.id || res?.id || res?.data?.id || Date.now();
       setChapters((prev) =>
         prev.map((ch) => {
           if (ch.id !== chapterId) return ch;
@@ -110,8 +125,8 @@ function PanelAdminCourseCreate() {
               {
                 id: createdEpId,
                 title: payload.title,
-                duration: payload.duration,
-                video: payload.video,
+                duration: payload.duration || '۱۵ دقیقه',
+                video_url: payload.video_url,
                 is_free: payload.is_free,
                 sort_order: payload.sort_order,
               },
@@ -119,15 +134,19 @@ function PanelAdminCourseCreate() {
           };
         }),
       );
-      setEpisodeForm({ title: '', duration: '', video: null, is_free: false });
-      setEpisodeVideoName('');
+      setEpisodeForm(EMPTY_EPISODE_FORM);
       setOpenChapter(null);
       queryClient.invalidateQueries({ queryKey: ['courses'] });
       queryClient.invalidateQueries({ queryKey: ['admin-courses'] });
       toast.success('اپیزود با موفقیت به فصل اضافه شد.');
     },
     onError: (err) => {
-      toast.error(err?.message || 'خطا در افزودن اپیزود.');
+      const msg =
+        err?.response?.data?.detail ||
+        err?.response?.data?.message ||
+        err?.message ||
+        'خطا در افزودن اپیزود.';
+      toast.error(msg);
     },
   });
 
@@ -138,7 +157,7 @@ function PanelAdminCourseCreate() {
   const handleAddChapter = (title) => {
     addChapterMutation.mutate({
       title,
-      orderIndex: chapters.length + 1,
+      sortOrder: chapters.length + 1,
     });
   };
 
@@ -151,9 +170,8 @@ function PanelAdminCourseCreate() {
       chapterId,
       payload: {
         title: episodeForm.title.trim(),
-        duration: episodeForm.duration.trim(),
-        video: episodeForm.video,
-        videoName: episodeVideoName,
+        duration: episodeForm.duration.trim() || '۱۵ دقیقه',
+        video_url: episodeForm.video_url.trim(),
         is_free: episodeForm.is_free,
         sort_order: nextOrder,
       },
@@ -165,8 +183,7 @@ function PanelAdminCourseCreate() {
       setOpenChapter(null);
     } else {
       setOpenChapter(id);
-      setEpisodeForm({ title: '', duration: '', video: null, is_free: false });
-      setEpisodeVideoName('');
+      setEpisodeForm(EMPTY_EPISODE_FORM);
     }
   };
 
@@ -203,8 +220,6 @@ function PanelAdminCourseCreate() {
             onToggleChapter={handleOpenChapter}
             episodeForm={episodeForm}
             setEpisodeForm={setEpisodeForm}
-            episodeVideoName={episodeVideoName}
-            setEpisodeVideoName={setEpisodeVideoName}
             onAddEpisode={handleAddEpisode}
           />
 

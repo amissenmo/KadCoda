@@ -47,6 +47,11 @@ func main() {
 	}
 	log.Println("Default user seeding check completed")
 
+	if err := database.SeedCategories(db); err != nil {
+		log.Fatalf("Failed to seed categories: %v", err)
+	}
+	log.Println("Starter category seeding check completed")
+
 	redisConfig := database.LoadRedisConfigFromEnv()
 	redisClient, err := database.ConnectRedis(ctx, redisConfig)
 	if err != nil {
