@@ -4,6 +4,7 @@ import (
 	"errors"
 	"fmt"
 	"os"
+	"strings"
 	"time"
 
 	"github.com/golang-jwt/jwt/v5"
@@ -17,7 +18,8 @@ const (
 )
 
 var (
-	ErrInvalidToken = errors.New("invalid or expired access token")
+	ErrInvalidToken     = errors.New("invalid or expired access token")
+	ErrMissingJWTSecret = errors.New("JWT_SECRET environment variable is not configured")
 )
 
 // AccessTokenClaims represents the JWT claims for KadCoda authentication.
@@ -30,6 +32,11 @@ type AccessTokenClaims struct {
 
 // GenerateAccessToken issues a signed 15-minute JWT access token containing sub (user_id), mobile, and role.
 func GenerateAccessToken(userID uuid.UUID, mobile, role string) (string, error) {
+	secret, err := getJWTSecret()
+	if err != nil {
+		return "", err
+	}
+
 	now := time.Now().UTC()
 	claims := AccessTokenClaims{
 		UserID: userID.String(),
@@ -46,7 +53,7 @@ func GenerateAccessToken(userID uuid.UUID, mobile, role string) (string, error) 
 	}
 
 	token := jwt.NewWithClaims(jwt.SigningMethodHS256, claims)
-	signed, err := token.SignedString(getJWTSecret())
+	signed, err := token.SignedString(secret)
 	if err != nil {
 		return "", fmt.Errorf("failed to sign access token: %w", err)
 	}
@@ -60,6 +67,11 @@ func ValidateAccessToken(tokenString string) (*AccessTokenClaims, error) {
 		return nil, ErrInvalidToken
 	}
 
+	secret, err := getJWTSecret()
+	if err != nil {
+		return nil, fmt.Errorf("%w: %w", ErrInvalidToken, err)
+	}
+
 	token, err := jwt.ParseWithClaims(
 		tokenString,
 		&AccessTokenClaims{},
@@ -67,7 +79,7 @@ func ValidateAccessToken(tokenString string) (*AccessTokenClaims, error) {
 			if _, ok := token.Method.(*jwt.SigningMethodHMAC); !ok {
 				return nil, fmt.Errorf("unexpected signing method: %v", token.Header["alg"])
 			}
-			return getJWTSecret(), nil
+			return secret, nil
 		},
 		jwt.WithValidMethods([]string{jwt.SigningMethodHS256.Alg()}),
 		jwt.WithIssuer(defaultIssuer),
@@ -84,10 +96,11 @@ func ValidateAccessToken(tokenString string) (*AccessTokenClaims, error) {
 	return claims, nil
 }
 
-func getJWTSecret() []byte {
-	secret := os.Getenv("JWT_SECRET")
+// getJWTSecret reads JWT_SECRET strictly from the environment and fails closed if unset.
+func getJWTSecret() ([]byte, error) {
+	secret := strings.TrimSpace(os.Getenv("JWT_SECRET"))
 	if secret == "" {
-		secret = "kadcoda-dev-secret-change-in-production-32bytes"
+		return nil, ErrMissingJWTSecret
 	}
-	return []byte(secret)
+	return []byte(secret), nil
 }

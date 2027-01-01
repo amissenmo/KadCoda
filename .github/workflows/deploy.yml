@@ -1,83 +1,121 @@
-name: KadCoda CI/CD Pipeline
+name: KadCoda Production Release
+
+# Controlled manual release workflow. Automatic push-to-main deployment is intentionally disabled.
+# NOTE: Maintainers should pin action tags (e.g., actions/checkout@v4, appleboy/ssh-action@v1.1.0)
+# to verified 40-character commit SHAs once recorded in this repository.
 
 on:
-  push:
-    branches:
-      - main
   workflow_dispatch:
+    inputs:
+      commit_sha:
+        description: 'Exact 40-char commit SHA to deploy (leave empty for selected ref HEAD)'
+        required: false
+        type: string
+        default: ''
+
+permissions:
+  contents: read
 
 concurrency:
-  group: kadcoda-production-deploy
+  group: deploy-production
   cancel-in-progress: false
 
 jobs:
   # ============================================================================
-  # Job 1: Automated Testing & Build Verification (Flat Repo: Go + React)
+  # Job 1: Verify Exact Target Commit Before Deployment
   # ============================================================================
-  test:
-    name: Run Unit Tests, Lint & Build Checks
+  verify:
+    name: Verify Release Commit
     runs-on: ubuntu-latest
+    outputs:
+      resolved_sha: ${{ steps.resolve.outputs.sha }}
 
     steps:
-      - name: Checkout Repository
-        uses: actions/checkout@v4
+      - name: Resolve and Validate Target Commit SHA
+        id: resolve
+        env:
+          INPUT_SHA: ${{ inputs.commit_sha }}
+          DEFAULT_SHA: ${{ github.sha }}
+        run: |
+          set -euo pipefail
+          TARGET_SHA="${INPUT_SHA:-$DEFAULT_SHA}"
+          if [[ ! "$TARGET_SHA" =~ ^[0-9a-fA-F]{40}$ ]]; then
+            echo "ERROR: commit_sha must be a valid 40-character hexadecimal Git SHA." >&2
+            exit 1
+          fi
+          echo "sha=${TARGET_SHA}" >> "$GITHUB_OUTPUT"
 
-      - name: Setup Go 1.23
+      - name: Checkout Exact Release Commit
+        uses: actions/checkout@v4
+        with:
+          ref: ${{ steps.resolve.outputs.sha }}
+
+      - name: Setup Go
         uses: actions/setup-go@v5
         with:
-          go-version: '1.23'
+          go-version-file: go.mod
           cache: true
+
+      - name: Verify go.sum Exists
+        run: |
+          if [ ! -f go.sum ]; then
+            echo "ERROR: go.sum is missing. Run 'go mod tidy' locally and commit go.sum." >&2
+            exit 1
+          fi
+
+      - name: Verify, Vet, Build & Test Backend
+        run: |
+          go mod download
+          go mod verify
+          go vet ./...
+          go build -o /tmp/kadcoda-api ./cmd/api
+          go test -mod=readonly -v -race ./...
 
       - name: Setup Node.js 22
         uses: actions/setup-node@v4
         with:
           node-version: '22'
+          # TODO: Enable `cache: 'npm'` once package-lock.json is committed in repo root.
 
-      - name: Download Go Dependencies
-        run: go mod download
-
-      - name: Run Backend Unit Tests
-        run: go test ./... -v -race
-
-      - name: Install Frontend Dependencies
-        run: |
-          if [ -f package-lock.json ]; then
-            npm ci
-          else
-            npm install
-          fi
-
-      - name: Lint Frontend
-        run: npm run lint
-
-      - name: Build Frontend Production Bundle
+      - name: Install, Lint & Build Frontend
         env:
           VITE_API_URL: /api/v1
-        run: npm run build
-
-      - name: Validate Docker Compose Configuration
-        run: docker compose config -q
+        run: |
+          if [ -f package-lock.json ]; then
+            npm ci --no-audit --no-fund
+          else
+            echo "WARNING: package-lock.json not found in repo root; falling back to npm install."
+            npm install --no-audit --no-fund
+          fi
+          npm run lint
+          npm run build
 
   # ============================================================================
-  # Job 2: Zero-Downtime Production Deployment via SSH
+  # Job 2: Approved Controlled Single-Node Production Release via SSH
   # ============================================================================
   deploy:
     name: Deploy to Production VPS
-    needs: test
+    needs: verify
     runs-on: ubuntu-latest
-    if: github.ref == 'refs/heads/main' && github.event_name == 'push'
+    environment: production
 
     steps:
-      - name: Trigger Remote Deployment via SSH
+      - name: Trigger Remote Controlled Release via SSH
         uses: appleboy/ssh-action@v1.1.0
+        env:
+          DEPLOY_SHA: ${{ needs.verify.outputs.resolved_sha }}
+          APP_DIR: ${{ secrets.APP_DIR || '/opt/kadcoda' }}
         with:
           host: ${{ secrets.SERVER_IP }}
           username: ${{ secrets.SERVER_USER }}
           key: ${{ secrets.SERVER_SSH_KEY }}
           port: ${{ secrets.SERVER_PORT || 22 }}
+          # TODO: Record VPS SSH host key fingerprint and enable verification:
+          # fingerprint: ${{ secrets.SERVER_SSH_FINGERPRINT }}
+          envs: DEPLOY_SHA,APP_DIR
           command_timeout: 15m
           script: |
             set -euo pipefail
-            cd ${{ secrets.APP_DIR || '/opt/kadcoda' }}
+            cd "${APP_DIR:-/opt/kadcoda}"
             chmod +x ./scripts/deploy.sh
-            ./scripts/deploy.sh
+            ./scripts/deploy.sh "$DEPLOY_SHA"

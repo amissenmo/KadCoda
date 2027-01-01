@@ -10,8 +10,10 @@ import (
 	"github.com/stretchr/testify/require"
 )
 
+const testJWTSecret = "9a7f3c1e8b4d2a6f0e5c9b1d7a3e6f2c8b4a1d9e"
+
 func TestGenerateAndValidateAccessToken(t *testing.T) {
-	t.Setenv("JWT_SECRET", "unit-test-super-secret-jwt-key-32bytes!")
+	t.Setenv("JWT_SECRET", testJWTSecret)
 
 	tests := []struct {
 		name   string
@@ -60,10 +62,13 @@ func TestGenerateAndValidateAccessToken(t *testing.T) {
 }
 
 func TestValidateAccessToken_Failures(t *testing.T) {
-	t.Setenv("JWT_SECRET", "unit-test-super-secret-jwt-key-32bytes!")
+	t.Setenv("JWT_SECRET", testJWTSecret)
 
 	userID := uuid.New()
 	now := time.Now().UTC()
+
+	secret, err := getJWTSecret()
+	require.NoError(t, err)
 
 	// Build an already-expired token signed with the valid secret
 	expiredClaims := AccessTokenClaims{
@@ -80,7 +85,7 @@ func TestValidateAccessToken_Failures(t *testing.T) {
 		},
 	}
 	expiredTokenObj := jwt.NewWithClaims(jwt.SigningMethodHS256, expiredClaims)
-	expiredTokenStr, err := expiredTokenObj.SignedString(getJWTSecret())
+	expiredTokenStr, err := expiredTokenObj.SignedString(secret)
 	require.NoError(t, err)
 
 	// Build a token signed with a different secret
@@ -95,7 +100,7 @@ func TestValidateAccessToken_Failures(t *testing.T) {
 			ExpiresAt: jwt.NewNumericDate(now.Add(15 * time.Minute)),
 		},
 	})
-	wrongSecretTokenStr, err := wrongSecretTokenObj.SignedString([]byte("completely-different-secret-key"))
+	wrongSecretTokenStr, err := wrongSecretTokenObj.SignedString([]byte("completely-different-signing-key-value"))
 	require.NoError(t, err)
 
 	tests := []struct {
@@ -128,4 +133,23 @@ func TestValidateAccessToken_Failures(t *testing.T) {
 			assert.Nil(t, claims)
 		})
 	}
+}
+
+func TestAccessToken_MissingJWTSecretFailsClosed(t *testing.T) {
+	t.Setenv("JWT_SECRET", testJWTSecret)
+	validToken, err := GenerateAccessToken(uuid.New(), "09123456789", "student")
+	require.NoError(t, err)
+
+	t.Setenv("JWT_SECRET", "")
+
+	tokenStr, err := GenerateAccessToken(uuid.New(), "09123456789", "student")
+	require.Error(t, err)
+	assert.ErrorIs(t, err, ErrMissingJWTSecret)
+	assert.Empty(t, tokenStr)
+
+	claims, err := ValidateAccessToken(validToken)
+	require.Error(t, err)
+	assert.ErrorIs(t, err, ErrInvalidToken)
+	assert.ErrorIs(t, err, ErrMissingJWTSecret)
+	assert.Nil(t, claims)
 }

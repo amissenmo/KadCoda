@@ -8,20 +8,26 @@ import (
 	"net/http"
 	"os"
 	"os/signal"
+	"strings"
 	"syscall"
 	"time"
 
 	"github.com/gin-gonic/gin"
 
+	"kadcoda-backend/internal/config"
 	"kadcoda-backend/internal/database"
 	_ "kadcoda-backend/internal/models"
 	"kadcoda-backend/internal/server"
 )
 
 func main() {
+	if err := config.ValidateRuntimeConfig(); err != nil {
+		log.Fatalf("Invalid runtime configuration: %v", err)
+	}
+
 	ctx := context.Background()
 
-	if os.Getenv("APP_ENV") == "production" {
+	if strings.EqualFold(strings.TrimSpace(os.Getenv("APP_ENV")), "production") {
 		gin.SetMode(gin.ReleaseMode)
 	}
 

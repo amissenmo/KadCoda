@@ -10,6 +10,8 @@ import (
 	"net/http"
 	"strings"
 	"time"
+
+	"kadcoda-backend/pkg/security"
 )
 
 const (
@@ -44,7 +46,7 @@ func NewNoopProvider() Provider {
 }
 
 func (p *noopSmsProvider) SendOTP(_ context.Context, mobile, _ string, templateType string) error {
-	log.Printf("[SMS NOOP] SMS_IR_API_KEY is not configured; skipped external SMS dispatch (mobile=%s, template=%s)", strings.TrimSpace(mobile), strings.TrimSpace(templateType))
+	log.Printf("[SMS NOOP] SMS_IR_API_KEY is not configured; skipped external SMS dispatch (mobile=%s, template=%s)", security.MaskMobile(mobile), strings.TrimSpace(templateType))
 	return nil
 }
 

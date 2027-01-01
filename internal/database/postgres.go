@@ -6,6 +6,7 @@ import (
 	"log"
 	"os"
 	"strconv"
+	"strings"
 	"time"
 
 	"gorm.io/driver/postgres"
@@ -68,8 +69,9 @@ func (c PostgresConfig) DSN() string {
 
 // ConnectPostgres initializes a GORM PostgreSQL connection with connection pooling and health verification.
 func ConnectPostgres(ctx context.Context, cfg PostgresConfig) (*gorm.DB, error) {
+	appEnv := strings.ToLower(strings.TrimSpace(os.Getenv("APP_ENV")))
 	logLevel := logger.Warn
-	if getEnv("APP_ENV", "development") == "development" {
+	if appEnv == "development" {
 		logLevel = logger.Info
 	}
 
@@ -79,6 +81,7 @@ func ConnectPostgres(ctx context.Context, cfg PostgresConfig) (*gorm.DB, error) 
 			SlowThreshold:             200 * time.Millisecond,
 			LogLevel:                  logLevel,
 			IgnoreRecordNotFoundError: true,
+			ParameterizedQueries:      true,
 			Colorful:                  false,
 		},
 	)

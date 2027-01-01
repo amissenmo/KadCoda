@@ -5,7 +5,7 @@ services:
     restart: unless-stopped
     environment:
       POSTGRES_USER: ${DB_USER:-postgres}
-      POSTGRES_PASSWORD: ${DB_PASSWORD:-kadcoda_secret_db_pass}
+      POSTGRES_PASSWORD: ${DB_PASSWORD:?DB_PASSWORD is required in .env}
       POSTGRES_DB: ${DB_NAME:-kadcoda}
       TZ: ${DB_TIMEZONE:-Asia/Tehran}
     volumes:
@@ -22,13 +22,19 @@ services:
     image: redis:7-alpine
     container_name: kadcoda_redis
     restart: unless-stopped
-    command: ["redis-server", "--appendonly", "yes"]
+    environment:
+      REDIS_PASSWORD: ${REDIS_PASSWORD:?REDIS_PASSWORD is required in .env}
+    command:
+      - sh
+      - -c
+      - exec redis-server --appendonly yes --requirepass "$$REDIS_PASSWORD"
     volumes:
       - redis_data:/data
     networks:
       - kadcoda_net
     healthcheck:
-      test: ["CMD", "redis-cli", "ping"]
+      # Use REDISCLI_AUTH env var instead of -a flag so credentials never appear in process arguments.
+      test: ["CMD-SHELL", "REDISCLI_AUTH=\"$$REDIS_PASSWORD\" redis-cli ping | grep -q PONG"]
       interval: 10s
       timeout: 5s
       retries: 5
@@ -39,6 +45,7 @@ services:
       dockerfile: backend/Dockerfile
     container_name: kadcoda_backend
     restart: unless-stopped
+    stop_grace_period: 30s
     depends_on:
       db:
         condition: service_healthy
@@ -54,36 +61,42 @@ services:
       SERVER_HOST: 0.0.0.0
       SERVER_PORT: 8080
       UPLOAD_DIR: /app/uploads
-      DATABASE_URL: postgres://${DB_USER:-postgres}:${DB_PASSWORD:-kadcoda_secret_db_pass}@db:5432/${DB_NAME:-kadcoda}?sslmode=disable&TimeZone=${DB_TIMEZONE:-Asia/Tehran}
+      TRUSTED_PROXIES: ${TRUSTED_PROXIES:-127.0.0.1,10.0.0.0/8,172.16.0.0/12}
       DB_HOST: db
       DB_PORT: 5432
       DB_USER: ${DB_USER:-postgres}
-      DB_PASSWORD: ${DB_PASSWORD:-kadcoda_secret_db_pass}
+      DB_PASSWORD: ${DB_PASSWORD:?DB_PASSWORD is required in .env}
       DB_NAME: ${DB_NAME:-kadcoda}
-      DB_SSLMODE: disable
+      DB_SSLMODE: ${DB_SSLMODE:-disable}
       DB_TIMEZONE: ${DB_TIMEZONE:-Asia/Tehran}
       DB_MAX_OPEN_CONNS: ${DB_MAX_OPEN_CONNS:-100}
       DB_MAX_IDLE_CONNS: ${DB_MAX_IDLE_CONNS:-10}
-      REDIS_URL: redis://redis:6379/0
       REDIS_HOST: redis
       REDIS_PORT: 6379
-      REDIS_ADDR: redis:6379
-      REDIS_PASSWORD: ${REDIS_PASSWORD:-}
+      REDIS_PASSWORD: ${REDIS_PASSWORD:?REDIS_PASSWORD is required in .env}
       REDIS_DB: ${REDIS_DB:-0}
-      JWT_SECRET: ${JWT_SECRET:-kadcoda-prod-secret-change-in-production-32bytes}
+      REDIS_POOL_SIZE: ${REDIS_POOL_SIZE:-20}
+      REDIS_MIN_IDLE_CONNS: ${REDIS_MIN_IDLE_CONNS:-5}
+      JWT_SECRET: ${JWT_SECRET:?JWT_SECRET is required in .env}
       SMS_IR_API_KEY: ${SMS_IR_API_KEY:-}
       ZARINPAL_MERCHANT_ID: ${ZARINPAL_MERCHANT_ID:-00000000-0000-0000-0000-000000000000}
       ZARINPAL_SANDBOX: ${ZARINPAL_SANDBOX:-true}
-      ZARINPAL_CALLBACK_URL: ${ZARINPAL_CALLBACK_URL:-http://localhost/api/v1/checkout/callback}
-      FRONTEND_CALLBACK_URL: ${FRONTEND_CALLBACK_URL:-http://localhost/panel/courses}
+      ZARINPAL_CALLBACK_URL: ${ZARINPAL_CALLBACK_URL:-https://kadcoda.ir/api/v1/checkout/callback}
+      FRONTEND_CALLBACK_URL: ${FRONTEND_CALLBACK_URL:-https://kadcoda.ir/panel/courses}
       SPOTPLAYER_API_KEY: ${SPOTPLAYER_API_KEY:-}
-      CORS_ALLOWED_ORIGINS: ${CORS_ALLOWED_ORIGINS:-http://localhost,http://localhost:5173,https://kadcoda.com,https://kadcoda.ir}
+      CORS_ALLOWED_ORIGINS: ${CORS_ALLOWED_ORIGINS:-https://kadcoda.com,https://www.kadcoda.com,https://kadcoda.ir,https://www.kadcoda.ir}
       ADMIN_MOBILE: ${ADMIN_MOBILE:-}
       ADMIN_PASSWORD: ${ADMIN_PASSWORD:-}
       ADMIN_FULL_NAME: ${ADMIN_FULL_NAME:-مدیر سیستم}
       TEST_STUDENT_MOBILE: ${TEST_STUDENT_MOBILE:-}
       TEST_STUDENT_PASSWORD: ${TEST_STUDENT_PASSWORD:-}
       TEST_STUDENT_FULL_NAME: ${TEST_STUDENT_FULL_NAME:-دانشجوی تست}
+    healthcheck:
+      test: ["CMD-SHELL", "wget -qO- http://127.0.0.1:8080/readyz >/dev/null 2>&1 || exit 1"]
+      interval: 15s
+      timeout: 5s
+      retries: 5
+      start_period: 15s
     networks:
       - kadcoda_net
 
@@ -96,10 +109,11 @@ services:
     container_name: kadcoda_frontend
     restart: unless-stopped
     depends_on:
-      - backend
+      backend:
+        condition: service_healthy
     ports:
+      # TLS (443) is terminated by the external reverse proxy / ingress in front of this Nginx container.
       - "80:80"
-      - "443:443"
     networks:
       - kadcoda_net
 

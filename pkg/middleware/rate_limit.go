@@ -6,6 +6,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"io"
+	"log"
 	"net/http"
 	"strconv"
 	"strings"
@@ -16,6 +17,9 @@ import (
 
 	"kadcoda-backend/pkg/httputil"
 )
+
+// MaxRateLimitBodyBytes caps the JSON body size inspected by mobile-based rate limiters (16 KB).
+const MaxRateLimitBodyBytes = 16 << 10
 
 // slidingWindowScript implements an atomic Redis sliding-window rate limiter using a sorted set (ZSET).
 // KEYS[1]: rate limit key
@@ -48,10 +52,30 @@ redis.call('PEXPIRE', key, window)
 return {1, limit - (currentCount + 1), window}
 `)
 
-// RateLimit enforces a Redis-backed sliding-window rate limit per client IP (and per mobile for OTP SMS routes).
+// RateLimit enforces a fail-open Redis-backed sliding-window rate limit per client IP.
 func RateLimit(redisClient *redis.Client, limit int, windowSeconds int) gin.HandlerFunc {
+	return RateLimitWithPolicy(redisClient, limit, windowSeconds, false)
+}
+
+// RateLimitStrict enforces a fail-closed (503 on Redis unavailability) sliding-window rate limit per client IP.
+func RateLimitStrict(redisClient *redis.Client, limit int, windowSeconds int) gin.HandlerFunc {
+	return RateLimitWithPolicy(redisClient, limit, windowSeconds, true)
+}
+
+// RateLimitWithPolicy enforces a Redis sliding-window rate limit per client IP with explicit failClosed behavior.
+func RateLimitWithPolicy(redisClient *redis.Client, limit int, windowSeconds int, failClosed bool) gin.HandlerFunc {
 	return func(c *gin.Context) {
-		if redisClient == nil || limit <= 0 || windowSeconds <= 0 {
+		if limit <= 0 || windowSeconds <= 0 {
+			c.Next()
+			return
+		}
+
+		if redisClient == nil {
+			if failClosed {
+				log.Println("[RATE LIMIT ERROR] Redis client is unavailable on fail-closed route")
+				abortRateLimitUnavailable(c)
+				return
+			}
 			c.Next()
 			return
 		}
@@ -61,19 +85,23 @@ func RateLimit(redisClient *redis.Client, limit int, windowSeconds int) gin.Hand
 			clientIP = "unknown"
 		}
 
-		// Determine if this is an SMS OTP dispatch endpoint that also requires strict per-mobile rate limiting (1 req/min/mobile)
+		// Determine if this is an SMS OTP dispatch endpoint that also requires per-mobile throttling (1 req/min/mobile).
 		path := c.Request.URL.Path
 		if strings.HasSuffix(path, "/otp/send") && c.Request.Method == http.MethodPost {
-			if mobile := peekMobileFromBody(c); mobile != "" {
+			mobile, tooLarge := peekMobileFromBody(c)
+			if tooLarge {
+				return
+			}
+			if mobile != "" {
 				mobileKey := fmt.Sprintf("rl:sms:mobile:%s", mobile)
-				if !evaluateSlidingWindow(c, redisClient, mobileKey, 1, 60) {
+				if !evaluateSlidingWindow(c, redisClient, mobileKey, 1, 60, failClosed) {
 					return
 				}
 			}
 		}
 
 		ipKey := fmt.Sprintf("rl:ip:%s:%s", clientIP, c.FullPath())
-		if !evaluateSlidingWindow(c, redisClient, ipKey, limit, windowSeconds) {
+		if !evaluateSlidingWindow(c, redisClient, ipKey, limit, windowSeconds, failClosed) {
 			return
 		}
 
@@ -81,21 +109,46 @@ func RateLimit(redisClient *redis.Client, limit int, windowSeconds int) gin.Hand
 	}
 }
 
-// RateLimitByMobile enforces a strict Redis sliding-window rate limit keyed by the "mobile" JSON field.
+// RateLimitByMobile enforces a fail-open Redis sliding-window rate limit keyed by the normalized "mobile" JSON field.
 func RateLimitByMobile(redisClient *redis.Client, limit int, windowSeconds int) gin.HandlerFunc {
+	return RateLimitByMobileWithPolicy(redisClient, limit, windowSeconds, false)
+}
+
+// RateLimitByMobileStrict enforces a fail-closed (503 on Redis unavailability) sliding-window rate limit keyed by normalized mobile.
+func RateLimitByMobileStrict(redisClient *redis.Client, limit int, windowSeconds int) gin.HandlerFunc {
+	return RateLimitByMobileWithPolicy(redisClient, limit, windowSeconds, true)
+}
+
+// RateLimitByMobileWithPolicy enforces a Redis sliding-window rate limit keyed by the normalized "mobile" JSON field.
+func RateLimitByMobileWithPolicy(redisClient *redis.Client, limit int, windowSeconds int, failClosed bool) gin.HandlerFunc {
 	return func(c *gin.Context) {
-		if redisClient == nil || limit <= 0 || windowSeconds <= 0 {
+		if limit <= 0 || windowSeconds <= 0 {
 			c.Next()
 			return
 		}
 
-		identifier := peekMobileFromBody(c)
+		// Enforce the 16 KB body cap before evaluating Redis so oversized payloads are rejected early with 413.
+		identifier, tooLarge := peekMobileFromBody(c)
+		if tooLarge {
+			return
+		}
+
+		if redisClient == nil {
+			if failClosed {
+				log.Println("[RATE LIMIT ERROR] Redis client is unavailable on fail-closed mobile route")
+				abortRateLimitUnavailable(c)
+				return
+			}
+			c.Next()
+			return
+		}
+
 		if identifier == "" {
 			identifier = c.ClientIP()
 		}
 
 		key := fmt.Sprintf("rl:mobile:%s:%s", identifier, c.FullPath())
-		if !evaluateSlidingWindow(c, redisClient, key, limit, windowSeconds) {
+		if !evaluateSlidingWindow(c, redisClient, key, limit, windowSeconds, failClosed) {
 			return
 		}
 
@@ -103,7 +156,7 @@ func RateLimitByMobile(redisClient *redis.Client, limit int, windowSeconds int) 
 	}
 }
 
-func evaluateSlidingWindow(c *gin.Context, redisClient *redis.Client, key string, limit int, windowSeconds int) bool {
+func evaluateSlidingWindow(c *gin.Context, redisClient *redis.Client, key string, limit int, windowSeconds int, failClosed bool) bool {
 	ctx, cancel := context.WithTimeout(c.Request.Context(), 2*time.Second)
 	defer cancel()
 
@@ -113,7 +166,12 @@ func evaluateSlidingWindow(c *gin.Context, redisClient *redis.Client, key string
 
 	res, err := slidingWindowScript.Run(ctx, redisClient, []string{key}, nowMs, windowMs, limit, member).Int64Slice()
 	if err != nil || len(res) < 3 {
-		// Fail open if Redis is unavailable to preserve availability
+		if failClosed {
+			log.Printf("[RATE LIMIT ERROR] Redis sliding-window evaluation failed on fail-closed route: %v", err)
+			abortRateLimitUnavailable(c)
+			return false
+		}
+		log.Printf("[RATE LIMIT WARNING] Redis sliding-window evaluation failed; failing open: %v", err)
 		return true
 	}
 
@@ -143,28 +201,100 @@ func evaluateSlidingWindow(c *gin.Context, redisClient *redis.Client, key string
 	return true
 }
 
-func peekMobileFromBody(c *gin.Context) string {
-	if c.Request == nil || c.Request.Body == nil {
+func abortRateLimitUnavailable(c *gin.Context) {
+	httputil.AbortWithProblem(
+		c,
+		http.StatusServiceUnavailable,
+		"https://kadcoda.ir/probs/rate-limit-unavailable",
+		"Service Temporarily Unavailable",
+		"سرویس موقتاً در دسترس نیست. لطفاً دقایقی دیگر مجدداً تلاش کنید.",
+	)
+}
+
+// NormalizeMobile converts Persian/Arabic-Indic digits to ASCII, removes separators,
+// and normalizes Iranian international prefixes (+989..., 00989..., 989...) to 09...
+func NormalizeMobile(raw string) string {
+	trimmed := strings.TrimSpace(raw)
+	if trimmed == "" {
 		return ""
 	}
 
-	bodyBytes, err := io.ReadAll(c.Request.Body)
-	if err != nil {
-		return ""
+	var b strings.Builder
+	b.Grow(len(trimmed))
+	for _, r := range trimmed {
+		switch {
+		case r >= '۰' && r <= '۹':
+			b.WriteByte(byte('0' + (r - '۰')))
+		case r >= '٠' && r <= '٩':
+			b.WriteByte(byte('0' + (r - '٠')))
+		case r == ' ' || r == '-' || r == '\u200c' || r == '(' || r == ')' || r == '.':
+			continue
+		default:
+			b.WriteRune(r)
+		}
 	}
-	// Restore the request body so downstream Gin handlers can bind it normally
+
+	normalized := b.String()
+	switch {
+	case strings.HasPrefix(normalized, "+989") && len(normalized) == 13:
+		return "0" + normalized[3:]
+	case strings.HasPrefix(normalized, "00989") && len(normalized) == 14:
+		return "0" + normalized[4:]
+	case strings.HasPrefix(normalized, "989") && len(normalized) == 12:
+		return "0" + normalized[2:]
+	default:
+		return normalized
+	}
+}
+
+func peekMobileFromBody(c *gin.Context) (string, bool) {
+	if c.Request == nil || c.Request.Body == nil {
+		return "", false
+	}
+
+	if c.Request.ContentLength > MaxRateLimitBodyBytes {
+		httputil.AbortWithProblem(
+			c,
+			http.StatusRequestEntityTooLarge,
+			"https://kadcoda.ir/probs/payload-too-large",
+			"Payload Too Large",
+			"حجم درخواست ارسالی بیش از حد مجاز است.",
+		)
+		return "", true
+	}
+
+	origBody := c.Request.Body
+	bodyBytes, err := io.ReadAll(io.LimitReader(origBody, MaxRateLimitBodyBytes+1))
+	_ = origBody.Close()
+	if err != nil {
+		c.Request.Body = io.NopCloser(bytes.NewBuffer(nil))
+		return "", false
+	}
+
+	if len(bodyBytes) > MaxRateLimitBodyBytes {
+		httputil.AbortWithProblem(
+			c,
+			http.StatusRequestEntityTooLarge,
+			"https://kadcoda.ir/probs/payload-too-large",
+			"Payload Too Large",
+			"حجم درخواست ارسالی بیش از حد مجاز است.",
+		)
+		return "", true
+	}
+
+	// Restore the request body so downstream Gin handlers can bind it normally.
 	c.Request.Body = io.NopCloser(bytes.NewBuffer(bodyBytes))
 
 	if len(bodyBytes) == 0 {
-		return ""
+		return "", false
 	}
 
 	var payload struct {
 		Mobile string `json:"mobile"`
 	}
 	if err := json.Unmarshal(bodyBytes, &payload); err != nil {
-		return ""
+		return "", false
 	}
 
-	return strings.TrimSpace(payload.Mobile)
+	return NormalizeMobile(payload.Mobile), false
 }

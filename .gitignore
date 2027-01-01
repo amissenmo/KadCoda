@@ -1,17 +1,30 @@
-# logs
+# Logs
 logs
 *.log
 npm-debug.log*
 
-# compiled output
-node_modules
-dist
-dist-ssr
+# Dependencies & Frontend Build Output
+node_modules/
+dist/
+dist-ssr/
 *.local
 
-# dotenv environment variable files
-.env*
+# Environment Files (never ignore .env.example; never ignore go.sum or package-lock.json)
+.env
+.env.*
 !.env.example
 
-# ides settings
+# Runtime Uploads & Release State
+uploads/
+.last_deployed_sha
+
+# Go Build Binaries & Test Artifacts
+kadcoda-api
+*.exe
+coverage.out
+*.tmp
+
+# IDE & OS Settings
 /.vscode
+.idea/
+.DS_Store

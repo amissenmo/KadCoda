@@ -124,7 +124,7 @@ func (s *AuthService) SendOTP(ctx context.Context, mobile string, templateTypes 
 
 	if s.smsProvider != nil {
 		if err := s.smsProvider.SendOTP(ctx, mobile, code, templateType); err != nil {
-			log.Printf("[SMS ERROR] Failed to dispatch OTP via sms.ir (mobile=%s, template=%s): %v", mobile, templateType, err)
+			log.Printf("[SMS ERROR] Failed to dispatch OTP via sms.ir (mobile=%s, template=%s): %v", security.MaskMobile(mobile), templateType, err)
 		}
 	}
 
